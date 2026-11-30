@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智学 · AI 学习助手核心工作台</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #F9FAFB;
+      --bg-surface: #FFFFFF;
+      --border-hairline: #E5E7EB;
+      --text-primary: #111827;
+      --text-secondary: #4B5563;
+      --text-muted: #9CA3AF;
+      --accent: #3B5BDB;
+      --accent-soft: #EEF2FF;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #E5E7EB; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #D1D5DB; }
+
+    .cite-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 0 6px;
+      height: 18px;
+      border-radius: 5px;
+      margin: 0 2px;
+      cursor: pointer;
+      vertical-align: baseline;
+      transition: all 0.15s ease;
+    }
+    .cite-chip:hover, .cite-chip.active {
+      background: var(--accent);
+      color: #FFFFFF;
+    }
+    .cite-chip.active {
+      box-shadow: 0 0 0 2px rgba(59, 91, 219, 0.2);
+    }
+    .fade-in {
+      animation: fadeIn 0.2s ease-out;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex bg-[#F9FAFB] text-[#111827]">
+
+  <!-- Mobile Backdrop -->
+  <div id="mobileBackdrop" class="fixed inset-0 bg-black/20 backdrop-blur-[1px] z-20 hidden lg:hidden"></div>
+
+  <!-- Left Sidebar: Minimalist Course & Core Page Navigation -->
+  <aside id="leftSidebar" class="fixed lg:static inset-y-0 left-0 z-30 w-64 bg-white border-r border-[#E5E7EB] flex flex-col transition-transform duration-200 -translate-x-full lg:translate-x-0 shrink-0">
+    <!-- Brand -->
+    <div class="h-14 px-4 flex items-center justify-between border-b border-[#F3F4F6]">
+      <div class="flex items-center gap-2.5">
+        <div class="w-7 h-7 rounded-lg bg-[#3B5BDB] flex items-center justify-center text-white">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" />
+          </svg>
+        </div>
+        <span class="font-semibold text-sm tracking-tight text-[#111827]">智学助手</span>
+      </div>
+      <button id="closeLeftBtn" class="lg:hidden p-1.5 rounded-md text-[#6B7280] hover:bg-[#F3F4F6]" title="收起侧栏">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <!-- Course Switcher -->
+    <div class="p-3 border-b border-[#F3F4F6]">
+      <div class="text-[11px] font-medium text-[#9CA3AF] px-2 mb-1.5 uppercase tracking-wider">当前课程</div>
+      <div id="courseList" class="space-y-0.5"></div>
+      <button id="openDocsModalBtn" class="mt-2 w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[#4B5563] hover:bg-[#F3F4F6] transition-colors">
+        <span class="flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-[#6B7280]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>
+          课程资料库
+        </span>
+        <span id="docCountBadge" class="text-[11px] px-1.5 py-0.5 rounded bg-[#F3F4F6] text-[#6B7280] font-medium">3 份</span>
+      </button>
+    </div>
+
+    <!-- Core Pages Navigation -->
+    <div class="p-3 flex-1 overflow-y-auto">
+      <div class="text-[11px] font-medium text-[#9CA3AF] px-2 mb-1.5 uppercase tracking-wider">核心功能</div>
+      <nav id="pageNav" class="space-y-1">
+        <button data-page="chat" class="nav-page-btn w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 01.865-.501 48.172 48.172 0 003.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z"/></svg>
+          <span>对话与引导</span>
+        </button>
+        <button data-page="study" class="nav-page-btn w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"/></svg>
+          <span>讲解·对比·总结</span>
+        </button>
+        <button data-page="practice" class="nav-page-btn w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10"/></svg>
+          <span>练习与反馈</span>
+        </button>
+        <button data-page="path" class="nav-page-btn w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 00-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z"/></svg>
+          <span>目标与学习路径</span>
+        </button>
+      </nav>
+
+      <!-- Recent Sessions -->
+      <div class="mt-5 pt-4 border-t border-[#F3F4F6]">
+        <div class="flex items-center justify-between px-2 mb-1.5">
+          <span class="text-[11px] font-medium text-[#9CA3AF] uppercase tracking-wider">近期会话</span>
+          <button id="newSessionBtn" class="text-[11px] text-[#3B5BDB] hover:underline font-medium">+ 新建</button>
+        </div>
+        <div id="sessionList" class="space-y-0.5"></div>
+      </div>
+    </div>
+
+    <!-- Subtle User Mastery Footer -->
+    <div class="p-3 border-t border-[#F3F4F6] flex items-center justify-between text-xs text-[#6B7280]">
+      <div class="flex items-center gap-2">
+        <div class="w-6 h-6 rounded-full bg-[#EEF2FF] text-[#3B5BDB] flex items-center justify-center font-semibold text-[11px]">陈</div>
+        <span class="font-medium text-[#374151]">陈同学</span>
+      </div>
+      <span id="masteryPill" class="text-[11px] text-[#0F766E] bg-[#F0FDFA] px-2 py-0.5 rounded-full font-medium">掌握度 72%</span>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 flex flex-col min-w-0 h-full bg-[#F9FAFB]">
+
+    <!-- Top Minimalist Header -->
+    <header class="h-14 bg-white/85 backdrop-blur-sm border-b border-[#E5E7EB] px-4 flex items-center justify-between gap-3 shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="toggleLeftBtn" class="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] transition-colors" title="切换侧栏">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+        </button>
+        <span id="activeCourseTitle" class="text-sm font-medium text-[#111827] truncate">机器学习导论</span>
+      </div>
+
+      <!-- Dynamic Center Control -->
+      <div id="headerCenterControl" class="flex items-center"></div>
+
+      <!-- Right Source Drawer Toggle (Only shown on pages/modes that have source citations) -->
+      <div class="flex items-center gap-2 min-w-[88px] justify-end">
+        <button id="toggleSourceBtn" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#E5E7EB] bg-white text-[#4B5563] hover:bg-[#F9FAFB] transition-colors">
+          <svg class="w-3.5 h-3.5 text-[#3B5BDB]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244"/></svg>
+          <span class="hidden sm:inline">来源依据</span>
+          <span id="sourceCountPill" class="text-[11px] bg-[#EEF2FF] text-[#3B5BDB] px-1.5 rounded-full">2</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== PAGE 1: 对话与引导 ==================== -->
+    <section id="pageChat" class="flex-1 flex flex-col min-h-0">
+      <div id="modeContextBar" class="bg-white border-b border-[#F3F4F6] px-4 py-2 flex items-center justify-center shrink-0"></div>
+
+      <div id="chatScroll" class="flex-1 overflow-y-auto px-4 py-6">
+        <div id="messageContainer" class="max-w-3xl mx-auto space-y-6"></div>
+      </div>
+
+      <!-- Composer Area -->
+      <div class="px-4 pb-5 pt-2 bg-gradient-to-t from-[#F9FAFB] via-[#F9FAFB] to-transparent shrink-0">
+        <div class="max-w-3xl mx-auto">
+          <!-- Collapsible Scaffolding Cards Tray -->
+          <div id="scaffoldTray" class="hidden mb-2.5 bg-white border border-[#E5E7EB] rounded-2xl p-3 shadow-sm fade-in">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-medium text-[#111827]">回答脚手架</span>
+                <span class="text-[11px] text-[#9CA3AF]">· 只提供句式框架，保留你的思考</span>
+              </div>
+              <div class="flex items-center gap-1 bg-[#F3F4F6] p-0.5 rounded-lg">
+                <button data-cluster="familiar" class="cluster-btn px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors">熟悉 · 结构表达</button>
+                <button data-cluster="semi" class="cluster-btn px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors">半熟悉 · 构建推理</button>
+                <button data-cluster="unfamiliar" class="cluster-btn px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors">陌生 · 激活思考</button>
+              </div>
+            </div>
+            <div id="scaffoldCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2"></div>
+          </div>
+
+          <div class="bg-white border border-[#E5E7EB] rounded-2xl shadow-sm focus-within:border-[#3B5BDB] focus-within:ring-2 focus-within:ring-[#3B5BDB]/10 transition-all">
+            <textarea
+              id="chatInput"
+              rows="2"
+              placeholder="基于当前课程资料提问，或输入你的思考..."
+              class="w-full px-4 pt-3.5 pb-1.5 text-sm text-[#111827] placeholder-[#9CA3AF] bg-transparent resize-none focus:outline-none"
+            ></textarea>
+            <div class="px-3 pb-2.5 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <button id="toggleScaffoldBtn" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs text-[#4B5563] hover:bg-[#F3F4F6] transition-colors">
+                  <svg class="w-3.5 h-3.5 text-[#3B5BDB]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z"/></svg>
+                  句式脚手架
+                </button>
+                <span id="inputHintBadge" class="hidden sm:inline text-[11px] text-[#9CA3AF]">Enter 发送 · Shift+Enter 换行</span>
+              </div>
+              <button id="sendBtn" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-xs font-medium transition-colors">
+                <span>发送</span>
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 2: 知识讲解 / 概念对比 / 章节总结 / 学习计划 ==================== -->
+    <section id="pageStudy" class="hidden flex-1 overflow-y-auto px-4 py-6">
+      <div id="studyContent" class="max-w-3xl mx-auto space-y-5 fade-in"></div>
+    </section>
+
+    <!-- ==================== PAGE 3: 练习生成与答案反馈 ==================== -->
+    <section id="pagePractice" class="hidden flex-1 overflow-y-auto px-4 py-6">
+      <div class="max-w-3xl mx-auto space-y-5 fade-in">
+        <!-- Minimalist Generator Bar -->
+        <div class="bg-white border border-[#E5E7EB] rounded-2xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-3">
+            <div>
+              <label class="block text-[11px] text-[#6B7280] mb-1">知识范围</label>
+              <select id="pracScope" class="w-full text-xs border border-[#E5E7EB] rounded-lg px-2.5 py-1.5 bg-white text-[#111827] focus:outline-none focus:border-[#3B5BDB]"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-[#6B7280] mb-1">题型分类（主动思考优先）</label>
+              <select id="pracCategory" class="w-full text-xs border border-[#E5E7EB] rounded-lg px-2.5 py-1.5 bg-white text-[#111827] focus:outline-none focus:border-[#3B5BDB]">
+                <option value="concept">概念类 · 如何/为何工作</option>
+                <option value="practice">实践类 · 观察描述/调参</option>
+                <option value="higher">高阶类 · 迁移与反思</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-[#6B7280] mb-1">难度层级</label>
+              <select id="pracDiff" class="w-full text-xs border border-[#E5E7EB] rounded-lg px-2.5 py-1.5 bg-white text-[#111827] focus:outline-none focus:border-[#3B5BDB]">
+                <option value="basic">基础理解</option>
+                <option value="medium" selected>进阶应用</option>
+                <option value="hard">综合挑战</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F3F4F6]">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] text-[#6B7280]">等价版本：</span>
+              <div class="flex items-center gap-1 bg-[#F3F4F6] p-0.5 rounded-lg">
+                <button data-ver="A" class="ver-btn px-2.5 py-0.5 rounded-md text-[11px] font-medium">版本 A</button>
+                <button data-ver="B" class="ver-btn px-2.5 py-0.5 rounded-md text-[11px] font-medium">版本 B</button>
+                <button data-ver="C" class="ver-btn px-2.5 py-0.5 rounded-md text-[11px] font-medium">版本 C</button>
+              </div>
+            </div>
+            <button id="generatePracBtn" class="px-3.5 py-1.5 rounded-xl bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-xs font-medium transition-colors">
+              生成等价新题
+            </button>
+          </div>
+        </div>
+
+        <!-- Question Card -->
+        <div id="practiceCard" class="bg-white border border-[#E5E7EB] rounded-2xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)] space-y-4"></div>
+
+        <!-- Feedback Card -->
+        <div id="practiceFeedback" class="hidden bg-white border border-[#E5E7EB] rounded-2xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.02)] space-y-3 fade-in"></div>
+      </div>
+    </section>
+
+    <!-- ==================== PAGE 4: 目标导向学习路径 ==================== -->
+    <section id="pagePath" class="hidden flex-1 overflow-y-auto px-4 py-6">
+      <div id="pathContent" class="max-w-3xl mx-auto space-y-5 fade-in"></div>
+    </section>
+
+  </main>
+
+  <!-- Right Collapsible Drawer: Source Citations & Evidence -->
+  <aside id="sourceDrawer" class="fixed lg:static inset-y-0 right-0 z-30 w-80 bg-white border-l border-[#E5E7EB] flex flex-col transition-all duration-200 hidden shrink-0">
+    <div class="h-14 px-4 flex items-center justify-between border-b border-[#F3F4F6]">
+      <div class="flex items-center gap-2">
+        <span class="text-sm font-semibold text-[#111827]">来源依据</span>
+        <span class="text-[11px] text-[#9CA3AF]">可追溯片段</span>
+      </div>
+      <button id="closeSourceBtn" class="p-1.5 rounded-md text-[#6B7280] hover:bg-[#F3F4F6]" title="关闭来源栏">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div id="sourceList" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+  </aside>
+
+  <!-- Minimalist Course Documents Modal -->
+  <div id="docsModal" class="fixed inset-0 z-40 hidden items-center justify-center bg-black/25 backdrop-blur-[1px] p-4">
+    <div class="bg-white rounded-2xl border border-[#E5E7EB] shadow-xl w-full max-w-md overflow-hidden fade-in">
+      <div class="px-5 py-4 border-b border-[#F3F4F6] flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-semibold text-[#111827]">课程资料库</h3>
+          <p id="modalCourseSub" class="text-xs text-[#6B7280] mt-0.5">机器学习导论 · 已完成切片与向量索引</p>
+        </div>
+        <button id="closeDocsModalBtn" class="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F4F6]">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div id="docsModalList" class="p-4 space-y-2 max-h-72 overflow-y-auto"></div>
+      <div class="px-5 py-3 bg-[#F9FAFB] border-t border-[#F3F4F6] flex items-center justify-between">
+        <span class="text-[11px] text-[#9CA3AF]">支持 PDF / Word / Markdown</span>
+        <button id="mockUploadBtn" class="px-3 py-1.5 rounded-lg bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-xs font-medium transition-colors">
+          + 导入资料
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2 rounded-xl bg-[#111827] text-white text-xs font-medium shadow-lg"></div>
+
+  <script>
+    // --- Grounded Course Data ---
+    const COURSES = [
+      {
+        id: 'ml',
+        name: '机器学习导论',
+        mastery: 72,
+        scopes: [
+          { id: 'reg', label: '第3章 · 线性模型与正则化' },
+          { id: 'svm', label: '第5章 · 支持向量机' }
+        ],
+        docs: [
+          { name: '第3章_线性模型与正则化.pdf', type: 'PDF', chunks: 42, status: '已索引' },
+          { name: '第5章_支持向量机讲义.pdf', type: 'PDF', chunks: 38, status: '已索引' },
+          { name: '实验二_梯度下降调优指南.md', type: 'MD', chunks: 19, status: '已索引' }
+        ],
+        sources: [
+          {
+            id: 1,
+            doc: '第3章_线性模型与正则化.pdf',
+            location: '第 3.2 节 · P.14',
+            score: '0.91',
+            snippet: 'L1 正则化（Lasso）通过在损失函数中加入权重的绝对值之和，使部分特征权重严格收缩至 0，从而产生稀疏解并具备特征选择能力；而 L2 正则化（Ridge）使权重均匀趋近于 0，更适合缓解多重共线性。'
+          },
+          {
+            id: 2,
+            doc: '实验二_梯度下降调优指南.md',
+            location: '第 2 节 · 参数对比',
+            score: '0.86',
+            snippet: '在特征维度远大于样本量时，建议先尝试 L1 或 ElasticNet 进行降维观察；若特征间相关性强，单纯使用 L1 可能随机丢弃部分相关特征，此时 L2 表现更稳定。'
+          }
+        ]
+      },
+      {
+        id: 'ds',
+        name: '数据结构与算法',
+        mastery: 84,
+        scopes: [
+          { id: 'graph', label: '第6章 · 图的最短路径' },
+          { id: 'tree', label: '第4章 · 树与二叉树' }
+        ],
+        docs: [
+          { name: '第4章_树与二叉树.pdf', type: 'PDF', chunks: 51, status: '已索引' },
+          { name: '第6章_图的最短路径.docx', type: 'DOCX', chunks: 33, status: '已索引' }
+        ],
+        sources: [
+          {
+            id: 1,
+            doc: '第6章_图的最短路径.docx',
+            location: '第 6.3 节 · Dijkstra',
+            score: '0.93',
+            snippet: 'Dijkstra 算法采用贪心策略，每次从未确定最短路径的顶点中选取距离源点最近的一个；该策略成立的前提是图中所有边的权值非负。'
+          },
+          {
+            id: 2,
+            doc: '第4章_树与二叉树.pdf',
+            location: '第 4.4 节 · 平衡二叉树',
+            score: '0.88',
+            snippet: 'AVL 树通过维护任意节点左右子树高度差不超过 1，保证查找、插入与删除的最坏时间复杂度均为 O(log n)。'
+          }
+        ]
+      }
+    ];
+
+    const SCAFFOLD_CLUSTERS = {
+      familiar: {
+        label: '熟悉 · 结构表达',
+        cards: [
+          { name: '简化', frame: '简而言之，我认为____。', desc: '提炼核心观点，快速切入主题' },
+          { name: '分类', frame: '可以从以下几点看：1) ____；2) ____。', desc: '分条梳理多个维度' },
+          { name: '举例', frame: '例如，____。这说明____。', desc: '用具体实例支撑抽象概念' },
+          { name: '类比', frame: '这就像____，有助于解释____。', desc: '借助熟悉事物理解新概念' }
+        ]
+      },
+      semi: {
+        label: '半熟悉 · 构建推理',
+        cards: [
+          { name: '归因', frame: '我认为____是因为____，这会导致____。', desc: '梳理因果链条，强化逻辑' },
+          { name: '辨析', frame: '一方面，____；另一方面，____。', desc: '对比权衡不同机制或条件' },
+          { name: '组织', frame: '起初我以为____，后来发现____，所以现在认为____。', desc: '呈现认知修正过程' },
+          { name: '反驳', frame: '然而，一个反例是____，所以____。', desc: '检验边界条件与反例' }
+        ]
+      },
+      unfamiliar: {
+        label: '陌生 · 激活思考',
+        cards: [
+          { name: '推测', frame: '也许____，但我不确定____。', desc: '大胆提出初步猜想，不必怕错' },
+          { name: '假设', frame: '如果____，那么____，这表明____。', desc: '通过条件推演探索规律' },
+          { name: '质疑', frame: '这是否意味着____？如果是，____。', desc: '主动发问以澄清边界' },
+          { name: '追问', frame: '关于____，你能提示我下一步该看哪部分吗？', desc: '聚焦卡点寻求渐进提示' }
+        ]
+      }
+    };
+
+    const TEACH_ROLES = {
+      tutee: {
+        name: 'Tutee 学徒',
+        hint: '扮演初学者按布鲁姆层级递进追问，帮助你把知识讲透。',
+        greeting: {
+          ml: '学长好！我刚看到“正则化”这一节，不太明白为什么 L1 能让权重变成 0，而 L2 只是让权重变小呢？你能用自己的话给我讲讲吗？',
+          ds: '学长好！我刚学完图的最短路径，还是分不清 Dijkstra 和 Bellman-Ford 的适用边界，你能给我讲讲为什么 Dijkstra 怕负权边吗？'
+        }
+      },
+      peer: {
+        name: 'Peer 同伴',
+        hint: '采用同伴反馈框架协作共建，先认可思路再建议聚焦。',
+        greeting: {
+          ml: '这节的正则化对比我也刚梳理完。你觉得在实际做实验调参时，我们应该先看特征相关性还是先看稀疏性？',
+          ds: '图论这章我也刚过一遍。你觉得在稀疏图上用堆优化 Dijkstra，实际瓶颈一般卡在哪里？'
+        }
+      },
+      challenger: {
+        name: 'Challenger 挑战者',
+        hint: '苏格拉底式质疑（只提问、不直接给答案），检验你的推理边界。',
+        greeting: {
+          ml: '你刚才提到“L1 正则化一定比 L2 更好做特征选择”。如果两个特征高度相关，L1 会如何处理它们？这会带来什么风险？',
+          ds: '如果一个图里确实有负权边，但从源点根本无法到达那条负权边，Dijkstra 还会出错吗？请给出你的推理依据。'
+        }
+      }
+    };
+
+    // Course-specific Study Content
+    const STUDY_DATA = {
+      ml: {
+        explainTitle: '知识点讲解：正则化与模型复杂度控制',
+        explainBlocks: [
+          { title: '1. 核心直觉（为什么要正则化）', body: '当模型参数过多或特征维度过高时，模型容易过度拟合训练数据中的噪声。正则化通过在经验风险后加入“结构风险惩罚项”，限制参数空间大小，从而提升泛化能力[1]。' },
+          { title: '2. 关键机制（L1 与 L2 的数学表现）', body: 'L1 惩罚项为权重绝对值之和，可行域顶点落在坐标轴上，容易产生稀疏解；L2 惩罚项为权重平方和，使权重按比例均匀衰减，在特征共线时表现更稳健[1][2]。' },
+          { title: '3. 实践策略（何时切换）', body: '高维稀疏特征优先试 L1 或 ElasticNet；特征间相关性强且不希望随机丢弃特征时，优先使用 L2[2]。' }
+        ],
+        compareTitle: '概念对比：L1 正则化 (Lasso) vs L2 正则化 (Ridge)',
+        compareHeaders: ['对比维度', 'L1 正则化 (Lasso)', 'L2 正则化 (Ridge)'],
+        compareRows: [
+          ['惩罚项形式', 'λ ∑|wᵢ|（绝对值之和）', 'λ ∑wᵢ²（平方和）'],
+          ['解的稀疏性', '高，部分权重严格为 0 [1]', '低，权重趋近于 0 但非零 [1]'],
+          ['特征共线性处理', '倾向随机保留其一，不够稳定 [2]', '均匀分摊权重，稳定性更佳 [2]'],
+          ['典型适用场景', '高维特征选择、模型可解释性优先', '防止过拟合、多重共线性较强的数据']
+        ],
+        summaryTitle: '章节总结：第 3 章 线性模型与正则化',
+        summarySource: '第3章_线性模型与正则化.pdf',
+        summaryItems: [
+          '最小二乘法在特征共线或维度高于样本数时易出现矩阵不可逆或方差过大，需要引入正则化约束[1]。',
+          'L1 正则化实现稀疏特征选择，L2 正则化平滑权重分布；ElasticNet 结合两者优点[1][2]。',
+          '正则化强度 λ 属于超参数，需通过交叉验证观察验证集误差拐点来确定，而非在训练集上最小化。'
+        ],
+        planGoal: '本周目标：掌握线性模型正则化机制并完成调参实验',
+        planItems: [
+          { day: '周一 · 概念梳理', task: '精读第 3.2 节，对比 L1/L2 几何解释', done: true, time: '25 分钟' },
+          { day: '周三 · 主动练习', task: '完成 2 道「概念类 + 实践类」主动思考题', done: true, time: '20 分钟' },
+          { day: '周五 · 以教促学', task: '向 Challenger 角色讲解共线性下的正则化选择', done: false, time: '15 分钟' },
+          { day: '周日 · 复盘总结', task: '完成出口小结（Exit-Ticket）并更新掌握度', done: false, time: '10 分钟' }
+        ]
+      },
+      ds: {
+        explainTitle: '知识点讲解：最短路径与贪心策略边界',
+        explainBlocks: [
+          { title: '1. 核心直觉（Dijkstra 的工作前提）', body: 'Dijkstra 算法每次从尚未确定最短路径的顶点中选出当前距离源点最近的一个，并锁定其最短路径长度。这依赖一个前提：后续扩展路径只会让总权值变大或不变[1]。' },
+          { title: '2. 失效边界（为何怕负权边）', body: '一旦存在负权边，后续绕行更远顶点再经过负权边，总距离反而可能小于已锁定的距离，从而破坏贪心局部最优即全局最优的假设[1]。' },
+          { title: '3. 平衡结构延伸（AVL 树的稳定性）', body: '在需要频繁动态查询与更新优先级队列或有序集合时，保持树高的平衡（高度差 ≤ 1）可确保最坏复杂度稳定在 O(log n)[2]。' }
+        ],
+        compareTitle: '概念对比：Dijkstra 算法 vs Bellman-Ford 算法',
+        compareHeaders: ['对比维度', 'Dijkstra 算法', 'Bellman-Ford 算法'],
+        compareRows: [
+          ['核心思想', '贪心策略 + 优先队列', '动态规划 + 全边松弛'],
+          ['负权边支持', '不支持，会破坏贪心前提 [1]', '支持，并可检测负权环'],
+          ['时间复杂度（堆优化）', 'O((V + E) log V)', 'O(V · E)'],
+          ['典型适用场景', '非负权有向/无向图单源最短路', '含负权边或存在负环检测需求']
+        ],
+        summaryTitle: '章节总结：第 6 章 图的最短路径',
+        summarySource: '第6章_图的最短路径.docx',
+        summaryItems: [
+          'Dijkstra 的正确性建立在“边权非负”的单调性前提之上，一旦破坏即不可直接套用[1]。',
+          '当存在负权边时需使用 Bellman-Ford 或 SPFA；全源最短路可考虑 Floyd-Warshall。',
+          '数据结构选型（如堆或平衡树）直接影响松弛与取最小操作的整体复杂度[2]。'
+        ],
+        planGoal: '本周目标：厘清最短路径算法边界与复杂度分析',
+        planItems: [
+          { day: '周二 · 概念梳理', task: '精读第 6.3 节，推导 Dijkstra 贪心不变式', done: true, time: '20 分钟' },
+          { day: '周四 · 主动练习', task: '构造含负权边的反例图并完成实践题', done: true, time: '25 分钟' },
+          { day: '周六 · 以教促学', task: '向 Tutee 角色讲解为何负权边破坏贪心策略', done: false, time: '15 分钟' }
+        ]
+      }
+    };
+
+    // Course-specific Multi-version Practice Bank
+    const PRACTICE_BANK = {
+      ml: {
+        concept: {
+          A: { tag: '概念类 · 如何/为何工作', title: '为什么 L1 正则化更容易产生稀疏权重，而 L2 正则化通常不会将权重严格压缩为 0？请结合几何约束或梯度特征说明。', hint: '提示：可从二维参数空间中菱形与圆形的切点位置，或从绝对值函数在 0 点附近的导数特征切入。' },
+          B: { tag: '概念类 · 如何/为何工作（等价变式 B）', title: '在损失函数中加入 λ‖w‖₁ 与 λ‖w‖₂² 后，当某特征权重接近 0 时，两者的惩罚梯度分别如何变化？这为何决定了特征是否会被“清零”？', hint: '提示：对比 |w| 的常数次梯度与 w² 的线性梯度在 w → 0 时的差异。' },
+          C: { tag: '概念类 · 如何/为何工作（等价变式 C）', title: '若将特征选择视作模型压缩目标，请解释 Lasso 回归实现“自动剔除冗余特征”的内在数学机制。', hint: '提示：结合目标函数等高线与可行域边界的相交特性来组织你的解释。' }
+        },
+        practice: {
+          A: { tag: '实践类 · 观察描述与调参', title: '在实验二的高维数据集上，你观察到增大正则化系数 λ 后，训练集误差上升而验证集误差先降后升。请描述这一现象背后的偏差-方差权衡，并说明应如何定位最优 λ。', hint: '提示：结合过拟合与欠拟合的临界点，说明交叉验证的作用。' },
+          B: { tag: '实践类 · 观察描述与调参（等价变式 B）', title: '当某两组输入特征高度线性相关时，使用纯 L1 正则化多次训练模型，你观察到被保留的特征经常在两者间跳变。为什么会出现这种现象？应如何改进？', hint: '提示：思考 L1 对共线特征的随机性与 ElasticNet 的折中思路[2]。' },
+          C: { tag: '实践类 · 观察描述与调参（等价变式 C）', title: '在梯度下降迭代日志中，若发现验证集损失曲线持续震荡且正则化项权重过大，你会优先调整学习率还是 λ？请给出判断依据。', hint: '提示：区分优化步长问题与模型容量约束问题。' }
+        },
+        higher: {
+          A: { tag: '高阶类 · 现实迁移与反思', title: '假设你正在为医院构建一个疾病初筛模型（样本少、体检指标多且存在冗余），你会如何在 L1、L2 与 ElasticNet 之间做权衡？请说明你的决策标准与潜在风险。', hint: '提示：兼顾特征可解释性、共线性稳定性与医疗场景的稳健性要求。' },
+          B: { tag: '高阶类 · 现实迁移与反思（等价变式 B）', title: '回顾你过去在实验中使用正则化的经历：如果模型在测试集表现不佳，仅靠调整 λ 能否解决所有泛化问题？在什么情况下必须回到特征工程或数据层面？', hint: '提示：反思正则化假设的前提条件（如特征尺度归一化、非线性关系等）。' },
+          C: { tag: '高阶类 · 现实迁移与反思（等价变式 C）', title: '如果有人提出“在深度学习时代不再需要 L1/L2 正则化”，请结合权重衰减（Weight Decay）与现代优化器，反驳或修正这一观点。', hint: '提示：联系 AdamW 中的解耦权重衰减与参数范数控制。' }
+        }
+      },
+      ds: {
+        concept: {
+          A: { tag: '概念类 · 如何/为何工作', title: '为什么 Dijkstra 算法要求图中所有边的权值必须非负？请从“已锁定顶点的最短距离不再改变”这一不变式解释。', hint: '提示：思考负权边如何让后续路径长度小于当前最小距离。' },
+          B: { tag: '概念类 · 如何/为何工作（等价变式 B）', title: '对比 AVL 树与普通二叉搜索树：为什么 AVL 树能把最坏查找复杂度稳定在 O(log n)，而普通 BST 可能退化为 O(n)？', hint: '提示：结合插入顺序与旋转维持平衡因子不超过 1 的机制[2]。' },
+          C: { tag: '概念类 · 如何/为何工作（等价变式 C）', title: '在什么条件下，Bellman-Ford 算法执行第 V 轮松弛时仍然能更新距离？这说明图中存在什么结构？', hint: '提示：联系最短路径最多包含 V-1 条边的性质。' }
+        },
+        practice: {
+          A: { tag: '实践类 · 观察描述与调参', title: '请构造一个包含 3 个顶点和至少 1 条负权边的有向图，具体描述 Dijkstra 算法在该图上每一步的距离数组变化，并指出哪一步开始出错。', hint: '提示：例如 S→A(3), S→B(5), B→A(-4)。' },
+          B: { tag: '实践类 · 观察描述与调参（等价变式 B）', title: '在一个边数极多的稠密图上运行堆优化 Dijkstra，你观察到优先队列中出现大量同一顶点的旧距离记录。应如何处理这些冗余元素以保证正确性？', hint: '提示：出队时判断当前记录距离是否大于 dist[u]。' },
+          C: { tag: '实践类 · 观察描述与调参（等价变式 C）', title: '若将有序数据依次插入未平衡的二叉搜索树，观察到查询耗时呈线性增长。改用 AVL 树后需要执行哪几类旋转操作来恢复平衡？', hint: '提示：回顾 LL、RR、LR、RL 四种失衡情形[2]。' }
+        },
+        higher: {
+          A: { tag: '高阶类 · 现实迁移与反思', title: '在城市导航系统中，“道路通行时间”通常非负，但如果引入“新能源车下坡充电（能耗为负）”作为边权，原有基于 Dijkstra 的路径规划会遇到什么问题？你会如何调整模型？', hint: '提示：区分时间权重与能耗权重，考虑负环或改用 Bellman-Ford/状态拆分。' },
+          B: { tag: '高阶类 · 现实迁移与反思（等价变式 B）', title: '如果读多写少的场景下，你会在红黑树与 AVL 树之间如何取舍？请结合旋转次数与树高严格度说明理由。', hint: '提示：对比严格平衡带来的查询优势与插入删除维护成本[2]。' },
+          C: { tag: '高阶类 · 现实迁移与反思（等价变式 C）', title: '反思我们在算法学习中容易犯的“背模板”习惯：为什么理解算法的前提条件（如非负权边）比记住代码本身更关键？', hint: '提示：联系真实业务约束变化时的算法失效风险。' }
+        }
+      }
+    };
+
+    const PATH_DATA = {
+      ml: {
+        goal: '学习目标：能独立为高维线性回归任务选择并调优正则化方案',
+        gapSummary: '课程画像图已识别 <strong class="text-[#111827]">1 处技能缺口</strong>（高维共线性稳定性），路径节点变更需经你确认后生效。',
+        initial: [
+          { step: '阶段 1', title: '线性模型与损失函数', status: '已达标', mastery: '90%', color: 'teal', desc: '已掌握最小二乘与梯度下降基础。' },
+          { step: '阶段 2', title: 'L1 / L2 正则化几何机制', status: '进行中', mastery: '68%', color: 'indigo', desc: '正在通过苏格拉底引导与练习巩固。' },
+          { step: '阶段 3', title: '高维共线性下的调参实践', status: '技能缺口', mastery: '40%', color: 'amber', desc: '距离目标熟练度仍差 30%，建议结合实验指南练习。' },
+          { step: '阶段 4', title: '以教促学综合检验', status: '待开始', mastery: '0%', color: 'gray', desc: '向智能体系统讲解本章知识。' }
+        ],
+        adjusted: [
+          { step: '阶段 1', title: '线性模型与损失函数', status: '已达标', mastery: '90%', color: 'teal', desc: '前置基础稳固，跳过重复讲解。' },
+          { step: '阶段 2', title: 'L1 / L2 正则化与共线性边界', status: '重点补强', mastery: '58%', color: 'amber', desc: '检测到练习中对共线性边界表述不足，已动态前置为当前重点。' },
+          { step: '阶段 3', title: 'ElasticNet 调参实验与观察', status: '待解锁', mastery: '40%', color: 'gray', desc: '完成阶段 2 概念校验后进入实验调参。' },
+          { step: '阶段 4', title: '向 Challenger 角色讲解完整框架', status: '待解锁', mastery: '0%', color: 'gray', desc: '通过苏格拉底质疑完成出口检验。' }
+        ]
+      },
+      ds: {
+        goal: '学习目标：能针对图权值特征与动态查询需求合理选型最短路与平衡树',
+        gapSummary: '课程画像图已识别 <strong class="text-[#111827]">1 处技能缺口</strong>（负权边反例构造），路径节点变更需经你确认后生效。',
+        initial: [
+          { step: '阶段 1', title: '图存储结构与 BFS/DFS', status: '已达标', mastery: '92%', color: 'teal', desc: '邻接表与遍历复杂度已熟练掌握。' },
+          { step: '阶段 2', title: 'Dijkstra 贪心不变式', status: '进行中', mastery: '75%', color: 'indigo', desc: '已理解基础流程，待强化边界反例。' },
+          { step: '阶段 3', title: '负权边与 Bellman-Ford 迁移', status: '技能缺口', mastery: '45%', color: 'amber', desc: '需通过实践练习掌握负权环检测。' },
+          { step: '阶段 4', title: '向 Tutee 讲解算法选型', status: '待开始', mastery: '0%', color: 'gray', desc: '用自己的话梳理适用边界。' }
+        ],
+        adjusted: [
+          { step: '阶段 1', title: '图存储结构与 BFS/DFS', status: '已达标', mastery: '92%', color: 'teal', desc: '前置基础稳固，直接进入核心。' },
+          { step: '阶段 2', title: '负权边反例构造与边界对比', status: '重点补强', mastery: '55%', color: 'amber', desc: '根据近期作答反馈，已将负权边边界分析前置为首要任务。' },
+          { step: '阶段 3', title: 'AVL 平衡旋转与复杂度稳定', status: '待解锁', mastery: '70%', color: 'gray', desc: '结合第 4 章资料强化平衡因子维护。' },
+          { step: '阶段 4', title: '向 Challenger 辩护算法选型', status: '待解锁', mastery: '0%', color: 'gray', desc: '通过苏格拉底质疑完成出口检验。' }
+        ]
+      }
+    };
+
+    // Progressive help content for initial RAG message (Level 1 -> 2 -> 3)
+    const RAG_PROGRESSIVE = {
+      ml: {
+        1: {
+          text: '你可以先从**几何约束形状**思考：L1 是绝对值约束，在二维空间中呈现“带尖角的菱形”；L2 是平方约束，呈现“平滑的圆形”。\n\n提示：想想等高线在扩张时，更容易先碰到菱形的什么位置？如需查看教材原文依据或完整结论，可点击上方升级帮助层级。',
+          citations: []
+        },
+        2: {
+          text: '依据课程资料：L1 正则化（Lasso）加入权重绝对值之和，菱形顶点恰好落在坐标轴上，容易使部分权重严格收缩至 0[1]；L2 正则化（Ridge）加入平方和，使权重均匀趋近于 0[1]。\n\n如需完整适用场景对比，可升级至层级 3。',
+          citations: [1]
+        },
+        3: {
+          text: '两者的核心差异在于对参数权重的约束几何形状不同，进而导致解的稀疏性不同：\n\n1. **L1 正则化（Lasso）**：在损失函数中加入权重绝对值之和，容易使部分不重要特征的权重**严格收缩为 0**，具备特征选择能力[1]。\n2. **L2 正则化（Ridge）**：加入权重平方和，使权重均匀趋近于 0 但通常不为 0，更适合缓解特征间的多重共线性[1]。\n\n**适用建议**：特征维度远大于样本量时优先尝试 L1；特征间相关性强时优先使用 L2 以保持稳定性[2]。',
+          citations: [1, 2]
+        }
+      },
+      ds: {
+        1: {
+          text: '提示：先回忆 Dijkstra 每一步“锁定”当前最近顶点时，隐含了一个什么单调性假设？如果后面出现一条“负数”边，这个假设还成立吗？',
+          citations: []
+        },
+        2: {
+          text: '依据课程资料：Dijkstra 算法采用贪心策略，每次选取距离源点最近的未确定顶点；该策略成立的前提是图中所有边的权值非负[1]。',
+          citations: [1]
+        },
+        3: {
+          text: 'Dijkstra 算法依赖**贪心策略**：每次选取当前距离源点最近的顶点，并认为其最短路径已最终确定[1]。\n\n如果图中存在负权边，后续通过其他更远顶点绕行该负权边，可能会得到比“已确定距离”更小的路径，从而破坏贪心选择的前提[1]。此时应改用 Bellman-Ford 等算法。',
+          citations: [1]
+        }
+      }
+    };
+
+    let state = {
+      page: 'chat', // 'chat' | 'study' | 'practice' | 'path'
+      courseId: 'ml',
+      mode: 'rag', // 'rag' | 'socratic' | 'teach'
+      studyTab: 'explain', // 'explain' | 'compare' | 'summary' | 'plan'
+      teachRole: 'tutee',
+      helpLevel: 3, // Default 3 for rich initial preview, user can step down/up 1-2-3
+      scaffoldOpen: false,
+      scaffoldCluster: 'semi',
+      sourceDrawerOpen: false,
+      activeSourceId: null,
+      pracScope: 'reg',
+      pracCategory: 'concept',
+      pracDiff: 'medium',
+      pracVersion: 'A',
+      pracScaffoldOpen: false,
+      pracCluster: 'semi',
+      pracAnswer: '',
+      pracSubmitted: false,
+      pathAdjusted: false,
+      conversations: {
+        ml: {
+          rag: [
+            { id: 'm1', role: 'user', text: 'L1 和 L2 正则化在效果上有什么本质区别？什么时候该用 L1？' },
+            { id: 'm2', role: 'assistant', answerType: '资料内问答', isProgressiveDemo: true }
+          ],
+          socratic: [
+            {
+              id: 's1',
+              role: 'assistant',
+              answerType: '苏格拉底引导',
+              text: '我们一起从几何直觉来推导这个问题：假设只有两个权重参数 w₁ 和 w₂，L1 约束 |w₁| + |w₂| ≤ C 在二维平面上是一个菱形，而 L2 约束 w₁² + w₂² ≤ C 是一个圆形。\n\n**思考一下**：当损失函数的等高线不断向外扩张并首次与这两个图形相交时，为什么菱形更容易在**坐标轴**上发生相交？这对权重数值意味着什么？',
+              citations: [1]
+            }
+          ],
+          teach: [
+            { id: 't1', role: 'assistant', answerType: 'Tutee 学徒', text: TEACH_ROLES.tutee.greeting.ml, citations: [] }
+          ]
+        },
+        ds: {
+          rag: [
+            { id: 'd1', role: 'user', text: '为什么 Dijkstra 算法不能处理带有负权边的图？' },
+            { id: 'd2', role: 'assistant', answerType: '资料内问答', isProgressiveDemo: true }
+          ],
+          socratic: [
+            {
+              id: 'ds1',
+              role: 'assistant',
+              answerType: '苏格拉底引导',
+              text: '假设从源点 S 出发，直接到 A 的边权是 3，到 B 的边权是 5。按照 Dijkstra 的步骤，算法会先锁定 A 的最短距离为 3。\n\n**请你想一想**：如果此时 B 到 A 存在一条权值为 -4 的边，会发生什么矛盾？',
+              citations: [1]
+            }
+          ],
+          teach: [
+            { id: 'dt1', role: 'assistant', answerType: 'Tutee 学徒', text: TEACH_ROLES.tutee.greeting.ds, citations: [] }
+          ]
+        }
+      }
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg) {
+      const t = $('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2200);
+    }
+
+    function getActiveCourse() {
+      return COURSES.find(c => c.id === state.courseId);
+    }
+
+    // Determine whether the current page/mode actually uses RAG source citations
+    function currentViewSupportsSources() {
+      if (state.page === 'chat') return state.mode !== 'teach';
+      if (state.page === 'study') return state.studyTab !== 'plan';
+      if (state.page === 'practice') return state.pracSubmitted;
+      return false; // 'path' page has no RAG source citations
+    }
+
+    function syncSourceVisibility() {
+      const supported = currentViewSupportsSources();
+      const btn = $('toggleSourceBtn');
+      if (!supported) {
+        btn.classList.add('hidden');
+        state.sourceDrawerOpen = false;
+        state.activeSourceId = null;
+      } else {
+        btn.classList.remove('hidden');
+      }
+    }
+
+    function formatMessageText(text) {
+      return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\*\*(.+?)\*\*/g, '<strong class="font-semibold text-[#111827]">$1</strong>')
+        .replace(/\n/g, '<br>')
+        .replace(/\[(\d+)\]/g, (_, num) => {
+          const isActive = state.sourceDrawerOpen && state.activeSourceId === Number(num);
+          return `<button type="button" data-cite="${num}" class="cite-chip ${isActive ? 'active' : ''}" title="查看来源 [${num}]">${num}</button>`;
+        });
+    }
+
+    // --- Render Left Sidebar ---
+    function renderSidebar() {
+      $('courseList').innerHTML = COURSES.map(c => {
+        const active = c.id === state.courseId;
+        return `
+          <button data-course="${c.id}" class="course-item w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors ${active ? 'bg-[#EEF2FF] text-[#3B5BDB] font-medium' : 'text-[#374151] hover:bg-[#F3F4F6]'}">
+            <span class="truncate">${c.name}</span>
+            <span class="text-[11px] ${active ? 'text-[#3B5BDB]' : 'text-[#9CA3AF]'}">${c.mastery}%</span>
+          </button>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.nav-page-btn').forEach(btn => {
+        const active = btn.dataset.page === state.page;
+        btn.className = active
+          ? 'nav-page-btn w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium bg-[#F3F4F6] text-[#111827] transition-colors'
+          : 'nav-page-btn w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs text-[#4B5563] hover:bg-[#F9FAFB] hover:text-[#111827] transition-colors';
+      });
+
+      const course = getActiveCourse();
+      $('activeCourseTitle').textContent = course.name;
+      $('docCountBadge').textContent = `${course.docs.length} 份`;
+      $('masteryPill').textContent = `掌握度 ${course.mastery}%`;
+      $('sourceCountPill').textContent = course.sources.length;
+
+      const sessionLabels = state.courseId === 'ml'
+        ? { rag: '正则化与特征选择问答', socratic: '几何直觉引导推导', teach: '向智能体讲解核心概念' }
+        : { rag: '最短路径前提条件问答', socratic: '负权边反例引导推导', teach: '向智能体讲解图算法' };
+
+      $('sessionList').innerHTML = Object.entries(sessionLabels).map(([mode, title]) => {
+        const active = state.page === 'chat' && state.mode === mode;
+        return `
+          <button data-session-mode="${mode}" class="session-item w-full text-left px-2.5 py-1.5 rounded-lg text-xs truncate transition-colors ${active ? 'text-[#3B5BDB] font-medium bg-[#EEF2FF]/60' : 'text-[#6B7280] hover:bg-[#F9FAFB]'}">
+            ${title}
+          </button>
+        `;
+      }).join('');
+    }
+
+    // --- Render Header Center Control ---
+    function renderHeaderControl() {
+      const el = $('headerCenterControl');
+      if (state.page === 'chat') {
+        const modes = [
+          { id: 'rag', label: '资料问答' },
+          { id: 'socratic', label: '苏格拉底引导' },
+          { id: 'teach', label: '以教促学' }
+        ];
+        el.innerHTML = `
+          <div class="flex items-center bg-[#F3F4F6] p-1 rounded-xl">
+            ${modes.map(m => `
+              <button data-mode="${m.id}" class="mode-tab px-3 py-1 rounded-lg text-xs font-medium transition-all ${state.mode === m.id ? 'bg-white text-[#111827] shadow-sm' : 'text-[#6B7280] hover:text-[#111827]'}">${m.label}</button>
+            `).join('')}
+          </div>
+        `;
+      } else if (state.page === 'study') {
+        const tabs = [
+          { id: 'explain', label: '知识点讲解' },
+          { id: 'compare', label: '概念对比' },
+          { id: 'summary', label: '章节总结' },
+          { id: 'plan', label: '学习计划' }
+        ];
+        el.innerHTML = `
+          <div class="flex items-center bg-[#F3F4F6] p-1 rounded-xl">
+            ${tabs.map(t => `
+              <button data-study-tab="${t.id}" class="study-tab px-2.5 sm:px-3 py-1 rounded-lg text-xs font-medium transition-all ${state.studyTab === t.id ? 'bg-white text-[#111827] shadow-sm' : 'text-[#6B7280] hover:text-[#111827]'}">${t.label}</button>
+            `).join('')}
+          </div>
+        `;
+      } else if (state.page === 'practice') {
+        el.innerHTML = `<span class="text-xs font-medium text-[#4B5563]">主动思考练习 · 多版本出题与反馈</span>`;
+      } else {
+        el.innerHTML = `<span class="text-xs font-medium text-[#4B5563]">目标导向学习路径 · 技能缺口与动态调度</span>`;
+      }
+    }
+
+    function renderPages() {
+      $('pageChat').classList.toggle('hidden', state.page !== 'chat');
+      $('pageStudy').classList.toggle('hidden', state.page !== 'study');
+      $('pagePractice').classList.toggle('hidden', state.page !== 'practice');
+      $('pagePath').classList.toggle('hidden', state.page !== 'path');
+
+      if (state.page === 'chat') {
+        renderChatContextBar();
+        renderMessages();
+        renderScaffoldTray();
+      } else if (state.page === 'study') {
+        renderStudyPage();
+      } else if (state.page === 'practice') {
+        renderPracticePage();
+      } else if (state.page === 'path') {
+        renderPathPage();
+      }
+    }
+
+    // --- Page 1: Chat ---
+    function renderChatContextBar() {
+      const bar = $('modeContextBar');
+      if (state.mode === 'rag') {
+        const levels = [
+          { lvl: 1, label: '1 · 提示与方向' },
+          { lvl: 2, label: '2 · 原文依据' },
+          { lvl: 3, label: '3 · 完整思路' }
+        ];
+        bar.innerHTML = `
+          <div class="max-w-3xl w-full flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="text-[#6B7280]">渐进式帮助：<strong class="text-[#111827] font-medium">先提示后解答，按需升级</strong></span>
+            <div class="flex items-center gap-1">
+              ${levels.map(l => `
+                <button data-help="${l.lvl}" class="help-btn px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors ${state.helpLevel === l.lvl ? 'bg-[#EEF2FF] text-[#3B5BDB]' : 'text-[#6B7280] hover:bg-[#F3F4F6]'}">${l.label}</button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else if (state.mode === 'socratic') {
+        bar.innerHTML = `
+          <div class="max-w-3xl w-full flex items-center justify-between gap-2 text-xs">
+            <span class="text-[#6B7280]">苏格拉底模式：<strong class="text-[#111827] font-medium">先提问引导思考</strong>，可展开下方“句式脚手架”组织回答</span>
+            <button id="quickOpenScaffold" class="text-[11px] font-medium text-[#3B5BDB] hover:underline shrink-0">${state.scaffoldOpen ? '收起脚手架' : '展开脚手架'}</button>
+          </div>
+        `;
+      } else {
+        bar.innerHTML = `
+          <div class="max-w-3xl w-full flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="text-[#6B7280] truncate">${TEACH_ROLES[state.teachRole].hint}</span>
+            <div class="flex items-center gap-1 shrink-0">
+              ${Object.entries(TEACH_ROLES).map(([key, r]) => `
+                <button data-role="${key}" class="role-btn px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-colors ${state.teachRole === key ? 'bg-[#EEF2FF] text-[#3B5BDB]' : 'text-[#6B7280] hover:bg-[#F3F4F6]'}">${r.name}</button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    function renderMessages() {
+      const list = state.conversations[state.courseId][state.mode] || [];
+      $('messageContainer').innerHTML = list.map(msg => {
+        if (msg.role === 'user') {
+          return `
+            <div class="flex justify-end fade-in">
+              <div class="max-w-[82%] bg-[#EEF2FF] text-[#1E293B] px-4 py-3 rounded-2xl rounded-tr-sm text-sm leading-relaxed">
+                ${formatMessageText(msg.text)}
+              </div>
+            </div>
+          `;
+        }
+
+        // Dynamic progressive help rendering for demo RAG message
+        let bodyText = msg.text;
+        let cites = msg.citations || [];
+        let tip = msg.progressiveTip || '';
+        if (msg.isProgressiveDemo) {
+          const prog = RAG_PROGRESSIVE[state.courseId][state.helpLevel];
+          bodyText = prog.text;
+          cites = prog.citations;
+          tip = `当前帮助层级：${state.helpLevel} / 3（点击顶部层级可切换）`;
+        }
+
+        const badgeColor = msg.answerType === '资料内问答'
+          ? 'bg-[#F0FDFA] text-[#0F766E] border-[#CCFBF1]'
+          : 'bg-[#F3F4F6] text-[#4B5563] border-[#E5E7EB]';
+
+        return `
+          <div class="flex justify-start fade-in">
+            <div class="max-w-[90%] bg-white border border-[#E5E7EB] px-5 py-4 rounded-2xl rounded-tl-sm shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-2.5">
+              <div class="flex items-center justify-between gap-3">
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border ${badgeColor}">
+                  <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+                  ${msg.answerType || '助手回应'}
+                </span>
+                ${cites.length ? `<span class="text-[11px] text-[#9CA3AF]">点击角标查看原文</span>` : ''}
+              </div>
+              <div class="text-sm text-[#374151] leading-7">${formatMessageText(bodyText)}</div>
+              ${tip ? `<div class="pt-2 border-t border-[#F3F4F6] text-[11px] text-[#6B7280]">${tip}</div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+      const scrollEl = $('chatScroll');
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+    }
+
+    function renderScaffoldTray() {
+      const tray = $('scaffoldTray');
+      if (!state.scaffoldOpen) {
+        tray.classList.add('hidden');
+        return;
+      }
+      tray.classList.remove('hidden');
+      document.querySelectorAll('.cluster-btn').forEach(btn => {
+        const active = btn.dataset.cluster === state.scaffoldCluster;
+        btn.className = active
+          ? 'cluster-btn px-2 py-0.5 rounded-md text-[11px] font-medium bg-white text-[#111827] shadow-sm'
+          : 'cluster-btn px-2 py-0.5 rounded-md text-[11px] font-medium text-[#6B7280] hover:text-[#111827]';
+      });
+      const cards = SCAFFOLD_CLUSTERS[state.scaffoldCluster].cards;
+      $('scaffoldCardsGrid').innerHTML = cards.map((c, idx) => `
+        <button data-card-idx="${idx}" class="scaffold-card text-left p-2.5 rounded-xl border border-[#E5E7EB] hover:border-[#3B5BDB] hover:bg-[#EEF2FF]/40 transition-all group">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-semibold text-[#111827] group-hover:text-[#3B5BDB]">${c.name}</span>
+            <span class="text-[10px] text-[#9CA3AF]">点击填入</span>
+          </div>
+          <div class="text-xs text-[#374151] leading-snug mb-1">“${c.frame}”</div>
+          <div class="text-[11px] text-[#9CA3AF]">${c.desc}</div>
+        </button>
+      `).join('');
+    }
+
+    // --- Page 2: Study ---
+    function renderStudyPage() {
+      const data = STUDY_DATA[state.courseId];
+      const container = $('studyContent');
+
+      if (state.studyTab === 'explain') {
+        container.innerHTML = `
+          <div class="bg-white border border-[#E5E7EB] rounded-2xl p-6 space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-medium text-[#3B5BDB] bg-[#EEF2FF] px-2 py-0.5 rounded-full">三阶段生成 · 探索 → 起草 → 精炼</span>
+                <h2 class="text-base font-semibold text-[#111827] mt-2">${data.explainTitle}</h2>
+              </div>
+              <button data-jump-page="practice" class="jump-btn text-xs font-medium text-[#3B5BDB] hover:underline">去做对应练习 →</button>
+            </div>
+            <div class="space-y-3 text-sm text-[#374151] leading-7">
+              ${data.explainBlocks.map(b => `
+                <div class="p-3.5 rounded-xl bg-[#F9FAFB] border border-[#F3F4F6]">
+                  <div class="text-xs font-semibold text-[#111827] mb-1">${b.title}</div>
+                  <p>${formatMessageText(b.body)}</p>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else if (state.studyTab === 'compare') {
+        container.innerHTML = `
+          <div class="bg-white border border-[#E5E7EB] rounded-2xl p-6 space-y-4">
+            <div>
+              <span class="text-[11px] font-medium text-[#0F766E] bg-[#F0FDFA] px-2 py-0.5 rounded-full">基于课程资料生成</span>
+              <h2 class="text-base font-semibold text-[#111827] mt-2">${data.compareTitle}</h2>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="border-b border-[#E5E7EB] text-[#6B7280]">
+                    ${data.compareHeaders.map((h, i) => `<th class="py-2.5 ${i === 0 ? 'pr-4 font-medium' : 'px-4 font-medium text-[#111827]'}">${h}</th>`).join('')}
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#F3F4F6] text-[#374151]">
+                  ${data.compareRows.map(row => `
+                    <tr>
+                      <td class="py-3 pr-4 font-medium text-[#6B7280]">${row[0]}</td>
+                      <td class="py-3 px-4">${formatMessageText(row[1])}</td>
+                      <td class="py-3 px-4">${formatMessageText(row[2])}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      } else if (state.studyTab === 'summary') {
+        container.innerHTML = `
+          <div class="bg-white border border-[#E5E7EB] rounded-2xl p-6 space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-semibold text-[#111827]">${data.summaryTitle}</h2>
+              <span class="text-[11px] text-[#9CA3AF]">对应资料：${data.summarySource}</span>
+            </div>
+            <ul class="space-y-3 text-sm text-[#374151] leading-relaxed">
+              ${data.summaryItems.map((item, i) => `
+                <li class="flex gap-2.5"><span class="text-[#3B5BDB] font-semibold">0${i + 1}</span><span>${formatMessageText(item)}</span></li>
+              `).join('')}
+            </ul>
+          </div>
+        `;
+      } else {
+        container.innerHTML = `
+          <div class="bg-white border border-[#E5E7EB] rounded-2xl p-6 space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="text-base font-semibold text-[#111827]">阶段学习计划（引用自学习计划图）</h2>
+                <p class="text-xs text-[#6B7280] mt-0.5">${data.planGoal}</p>
+              </div>
+              <button data-jump-page="path" class="jump-btn text-xs font-medium text-[#3B5BDB] hover:underline">查看完整路径图 →</button>
+            </div>
+            <div class="space-y-2.5">
+              ${data.planItems.map((item, idx) => `
+                <button data-plan-idx="${idx}" class="plan-item-btn w-full text-left flex items-center justify-between p-3 rounded-xl border transition-colors ${item.done ? 'border-[#CCFBF1] bg-[#F0FDFA]/40' : 'border-[#E5E7EB] bg-white hover:bg-[#F9FAFB]'}">
+                  <div class="flex items-center gap-3">
+                    <span class="w-4 h-4 rounded-full flex items-center justify-center text-[10px] ${item.done ? 'bg-[#0F766E] text-white' : 'border border-[#D1D5DB] text-transparent'}">✓</span>
+                    <div>
+                      <div class="text-xs font-medium text-[#111827]">${item.day}</div>
+                      <div class="text-xs text-[#6B7280]">${item.task}</div>
+                    </div>
+                  </div>
+                  <span class="text-[11px] text-[#9CA3AF]">${item.time}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // --- Page 3: Practice & Feedback ---
+    function renderPracticePage() {
+      const course = getActiveCourse();
+      const scopeSelect = $('pracScope');
+      scopeSelect.innerHTML = course.scopes.map(s => `<option value="${s.id}">${s.label}</option>`).join('');
+      if (!course.scopes.some(s => s.id === state.pracScope)) {
+        state.pracScope = course.scopes[0].id;
+      }
+      scopeSelect.value = state.pracScope;
+      $('pracCategory').value = state.pracCategory;
+      $('pracDiff').value = state.pracDiff;
+
+      document.querySelectorAll('.ver-btn').forEach(btn => {
+        const active = btn.dataset.ver === state.pracVersion;
+        btn.className = active
+          ? 'ver-btn px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-white text-[#111827] shadow-sm'
+          : 'ver-btn px-2.5 py-0.5 rounded-md text-[11px] font-medium text-[#6B7280] hover:text-[#111827]';
+      });
+
+      const q = PRACTICE_BANK[state.courseId][state.pracCategory][state.pracVersion];
+      const diffLabels = { basic: '基础理解', medium: '进阶应用', hard: '综合挑战' };
+      const pracCards = SCAFFOLD_CLUSTERS[state.pracCluster].cards;
+
+      $('practiceCard').innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#3B5BDB]">${q.tag}</span>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#F3F4F6] text-[#4B5563]">${diffLabels[state.pracDiff]}</span>
+          </div>
+          <span class="text-[11px] text-[#9CA3AF]">当前套卷：版本 ${state.pracVersion}（等价防撞题）</span>
+        </div>
+        <p class="text-sm font-medium text-[#111827] leading-7">${formatMessageText(q.title)}</p>
+        <div class="text-xs text-[#6B7280] bg-[#F9FAFB] px-3 py-2 rounded-lg border border-[#F3F4F6]">${formatMessageText(q.hint)}</div>
+
+        <div class="pt-1">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-medium text-[#374151]">你的作答</span>
+            <button id="togglePracScaffoldBtn" class="text-xs text-[#3B5BDB] hover:underline font-medium">
+              ${state.pracScaffoldOpen ? '收起作答脚手架' : '使用句式脚手架辅助组织'}
+            </button>
+          </div>
+
+          ${state.pracScaffoldOpen ? `
+            <div class="mb-2.5 p-3 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] space-y-2.5 fade-in">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] text-[#6B7280]">按熟悉度选簇（只提供句式框架，不预填答案）：</span>
+                <div class="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-[#E5E7EB]">
+                  <button data-pcluster="familiar" class="pcluster-btn px-2 py-0.5 rounded text-[11px] ${state.pracCluster === 'familiar' ? 'bg-[#EEF2FF] text-[#3B5BDB] font-medium' : 'text-[#6B7280]'}">熟悉</button>
+                  <button data-pcluster="semi" class="pcluster-btn px-2 py-0.5 rounded text-[11px] ${state.pracCluster === 'semi' ? 'bg-[#EEF2FF] text-[#3B5BDB] font-medium' : 'text-[#6B7280]'}">半熟悉</button>
+                  <button data-pcluster="unfamiliar" class="pcluster-btn px-2 py-0.5 rounded text-[11px] ${state.pracCluster === 'unfamiliar' ? 'bg-[#EEF2FF] text-[#3B5BDB] font-medium' : 'text-[#6B7280]'}">陌生</button>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                ${pracCards.map((c, i) => `
+                  <button data-pcard="${i}" class="pcard-btn text-left p-2 rounded-lg bg-white border border-[#E5E7EB] hover:border-[#3B5BDB] transition-colors">
+                    <div class="text-[11px] font-semibold text-[#111827]">${c.name}</div>
+                    <div class="text-[11px] text-[#4B5563] mt-0.5">“${c.frame}”</div>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <textarea id="pracInput" rows="4" placeholder="用自己的话阐述你的推理过程..." class="w-full p-3 text-sm border border-[#E5E7EB] rounded-xl focus:outline-none focus:border-[#3B5BDB] resize-none">${state.pracAnswer}</textarea>
+          <div class="mt-3 flex justify-end">
+            <button id="submitPracBtn" class="px-4 py-2 rounded-xl bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-xs font-medium transition-colors">提交并获取平衡反馈</button>
+          </div>
+        </div>
+      `;
+
+      const fb = $('practiceFeedback');
+      if (!state.pracSubmitted) {
+        fb.classList.add('hidden');
+      } else {
+        fb.classList.remove('hidden');
+        const isML = state.courseId === 'ml';
+        const posText = isML
+          ? 'I can 准确描述正则化限制模型复杂度的核心方向，并清晰区分 L1 与 L2 的主要差异。'
+          : 'I can 准确指出算法成立的关键前提，并用清晰的因果步骤组织自己的推理。';
+        const conText = isML
+          ? 'I can 下一步补充“特征高度相关时 L1 可能不稳定”这一条件[2]，避免在共线数据上盲目使用 L1。'
+          : 'I can 下一步补充具体的边界反例与复杂度对比[1]，让结论在工程选型时更有说服力。';
+        const refLine = isML
+          ? '依据：第3章_线性模型与正则化.pdf P.14 [1] · 实验二指南 [2]'
+          : '依据：第6章_图的最短路径.docx [1] · 第4章_树与二叉树.pdf [2]';
+
+        fb.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] bg-[#F0FDFA] px-2.5 py-1 rounded-full">
+              部分掌握 · 建议补充边界条件
+            </span>
+            <span class="text-[11px] text-[#9CA3AF]">单点量表 · 正面 + 建设性反馈</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div class="p-3 rounded-xl bg-[#F0FDFA]/50 border border-[#CCFBF1] space-y-1">
+              <div class="font-semibold text-[#0F766E]">已达标（正面反馈）</div>
+              <p class="text-[#374151] leading-relaxed">${posText}</p>
+            </div>
+            <div class="p-3 rounded-xl bg-[#FFFBEB]/60 border border-[#FDE68A] space-y-1">
+              <div class="font-semibold text-[#B45309]">待加强（建设性提示）</div>
+              <p class="text-[#374151] leading-relaxed">${formatMessageText(conText)}</p>
+            </div>
+          </div>
+          <div class="pt-2 border-t border-[#F3F4F6] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="text-[#6B7280]">${formatMessageText(refLine)}</span>
+            <button data-jump-page="study" class="jump-btn text-[#3B5BDB] font-medium hover:underline">回顾对应知识点 →</button>
+          </div>
+        `;
+      }
+    }
+
+    // --- Page 4: Goal-Oriented Learning Path ---
+    function renderPathPage() {
+      const pData = PATH_DATA[state.courseId];
+      const nodes = state.pathAdjusted ? pData.adjusted : pData.initial;
+      const badgeMap = {
+        teal: 'bg-[#F0FDFA] text-[#0F766E]',
+        indigo: 'bg-[#EEF2FF] text-[#3B5BDB]',
+        amber: 'bg-[#FFFBEB] text-[#B45309]',
+        gray: 'bg-[#F3F4F6] text-[#6B7280]'
+      };
+
+      $('pathContent').innerHTML = `
+        <div class="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-[11px] font-medium text-[#3B5BDB] bg-[#EEF2FF] px-2 py-0.5 rounded-full">目标 → 缺口 → 路径闭环</span>
+              <h2 class="text-base font-semibold text-[#111827] mt-1.5">${pData.goal}</h2>
+            </div>
+            <button id="replanPathBtn" class="px-3 py-1.5 rounded-xl border border-[#E5E7EB] hover:border-[#3B5BDB] text-xs font-medium text-[#111827] transition-colors">
+              ${state.pathAdjusted ? '已按画像重排 ✓' : '按最新画像动态调整'}
+            </button>
+          </div>
+          <div class="text-xs text-[#6B7280]">${pData.gapSummary}</div>
+        </div>
+
+        <div class="space-y-3">
+          ${nodes.map((n, idx) => `
+            <div class="bg-white border border-[#E5E7EB] rounded-2xl p-4 flex items-start justify-between gap-4">
+              <div class="flex items-start gap-3">
+                <div class="w-7 h-7 rounded-full bg-[#F3F4F6] text-[#374151] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs text-[#9CA3AF]">${n.step}</span>
+                    <span class="text-sm font-semibold text-[#111827]">${n.title}</span>
+                  </div>
+                  <p class="text-xs text-[#6B7280] mt-1">${n.desc}</p>
+                </div>
+              </div>
+              <div class="text-right shrink-0 space-y-1">
+                <span class="inline-block text-[11px] font-medium px-2 py-0.5 rounded-full ${badgeMap[n.color]}">${n.status}</span>
+                <div class="text-[11px] text-[#9CA3AF]">掌握度 ${n.mastery}</div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderSourceDrawer() {
+      const drawer = $('sourceDrawer');
+      if (!state.sourceDrawerOpen || !currentViewSupportsSources()) {
+        drawer.classList.add('hidden');
+        return;
+      }
+      drawer.classList.remove('hidden');
+      const course = getActiveCourse();
+      $('sourceList').innerHTML = course.sources.map(s => {
+        const active = state.activeSourceId === s.id;
+        return `
+          <div class="p-3.5 rounded-xl border transition-all ${active ? 'border-[#3B5BDB] bg-[#EEF2FF]/30 ring-2 ring-[#3B5BDB]/10' : 'border-[#E5E7EB] bg-[#F9FAFB]'}">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#111827]">
+                <span class="w-4 h-4 rounded bg-[#3B5BDB] text-white text-[10px] flex items-center justify-center">${s.id}</span>
+                <span class="truncate max-w-[170px]" title="${s.doc}">${s.doc}</span>
+              </span>
+              <span class="text-[11px] text-[#0F766E] font-medium">相关度 ${s.score}</span>
+            </div>
+            <div class="text-[11px] text-[#6B7280] mb-2">${s.location}</div>
+            <p class="text-xs text-[#374151] leading-relaxed bg-white p-2.5 rounded-lg border border-[#F3F4F6]">${s.snippet}</p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderDocsModal() {
+      const course = getActiveCourse();
+      $('modalCourseSub').textContent = `${course.name} · 已完成切片与向量索引`;
+      $('docsModalList').innerHTML = course.docs.map(d => `
+        <div class="flex items-center justify-between p-2.5 rounded-xl border border-[#E5E7EB] bg-white">
+          <div class="min-w-0">
+            <div class="text-xs font-medium text-[#111827] truncate">${d.name}</div>
+            <div class="text-[11px] text-[#9CA3AF] mt-0.5">${d.type} · ${d.chunks} 个片段</div>
+          </div>
+          <span class="text-[11px] px-2 py-0.5 rounded-full bg-[#F0FDFA] text-[#0F766E] font-medium shrink-0">${d.status}</span>
+        </div>
+      `).join('');
+    }
+
+    function renderAll() {
+      syncSourceVisibility();
+      renderSidebar();
+      renderHeaderControl();
+      renderPages();
+      renderSourceDrawer();
+    }
+
+    // --- Chat Send ---
+    function handleSend() {
+      const input = $('chatInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      const thread = state.conversations[state.courseId][state.mode];
+      thread.push({ id: 'u_' + Date.now(), role: 'user', text });
+      input.value = '';
+
+      fetch(`/api/sessions/${state.sessionId || 1}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: text }) }).catch(() => {});
+
+      setTimeout(() => {
+        let reply;
+        const isML = state.courseId === 'ml';
+        if (state.mode === 'rag') {
+          reply = {
+            id: 'a_' + Date.now(),
+            role: 'assistant',
+            answerType: '资料内问答',
+            text: isML
+              ? `结合课程资料，你的理解方向很准确[1]。补充一点：在样本特征存在高度共线性时，建议先检查特征相关性，再决定是否从 L1 切换至 L2 或 ElasticNet[2]。`
+              : `结合第 6 章讲义，你的推理是正确的[1]。需要额外注意：若使用堆优化实现，出队时需过滤已过期的旧距离记录。`,
+            citations: isML ? [1, 2] : [1],
+            progressiveTip: `当前帮助层级：${state.helpLevel} / 3 · 依据已挂载`
+          };
+        } else if (state.mode === 'socratic') {
+          reply = {
+            id: 'a_' + Date.now(),
+            role: 'assistant',
+            answerType: '苏格拉底引导',
+            text: isML
+              ? `很好的切入点！顺着你的推理再往前一步：如果把惩罚系数 λ 调得非常大，模型的偏差（Bias）和方差（Variance）会各自发生什么变化？`
+              : `思路很清晰！如果把刚才图中的负权边改成从源点不可达，结果还会受影响吗？为什么？`,
+            citations: [1]
+          };
+        } else {
+          const roleObj = TEACH_ROLES[state.teachRole];
+          reply = {
+            id: 'a_' + Date.now(),
+            role: 'assistant',
+            answerType: roleObj.name,
+            text: state.teachRole === 'challenger'
+              ? `你提到了核心原因，但如果边界条件发生变化（例如存在极端异常值或共线性），你的结论在什么条件下会失效？`
+              : `谢谢你的讲解！我好像明白了一点——也就是说关键在于前提条件与约束机制的差异。你能再举一个具体反例吗？`,
+            citations: []
+          };
+        }
+        thread.push(reply);
+        renderMessages();
+      }, 250);
+
+      renderMessages();
+    }
+
+    // --- Global Event Delegation ---
+    document.addEventListener('click', (e) => {
+      const navBtn = e.target.closest('.nav-page-btn');
+      if (navBtn) {
+        state.page = navBtn.dataset.page;
+        renderAll();
+        return;
+      }
+
+      const jumpBtn = e.target.closest('.jump-btn');
+      if (jumpBtn) {
+        state.page = jumpBtn.dataset.jumpPage;
+        renderAll();
+        return;
+      }
+
+      const courseBtn = e.target.closest('.course-item');
+      if (courseBtn) {
+        state.courseId = courseBtn.dataset.course;
+        state.activeSourceId = null;
+        state.pracSubmitted = false;
+        state.pracAnswer = '';
+        state.pathAdjusted = false;
+        renderAll();
+        return;
+      }
+
+      const sessionBtn = e.target.closest('.session-item');
+      if (sessionBtn) {
+        state.page = 'chat';
+        state.mode = sessionBtn.dataset.sessionMode;
+        renderAll();
+        return;
+      }
+
+      const modeBtn = e.target.closest('.mode-tab');
+      if (modeBtn) {
+        state.mode = modeBtn.dataset.mode;
+        if (state.mode === 'socratic' && !state.scaffoldOpen) state.scaffoldOpen = true;
+        renderAll();
+        return;
+      }
+
+      const studyTabBtn = e.target.closest('.study-tab');
+      if (studyTabBtn) {
+        state.studyTab = studyTabBtn.dataset.studyTab;
+        renderAll();
+        return;
+      }
+
+      const planItemBtn = e.target.closest('.plan-item-btn');
+      if (planItemBtn) {
+        const idx = Number(planItemBtn.dataset.planIdx);
+        const item = STUDY_DATA[state.courseId].planItems[idx];
+        item.done = !item.done;
+        renderStudyPage();
+        return;
+      }
+
+      const helpBtn = e.target.closest('.help-btn');
+      if (helpBtn) {
+        state.helpLevel = Number(helpBtn.dataset.help);
+        renderChatContextBar();
+        renderMessages();
+        showToast(`已切换至帮助层级 ${state.helpLevel}`);
+        return;
+      }
+
+      const roleBtn = e.target.closest('.role-btn');
+      if (roleBtn) {
+        state.teachRole = roleBtn.dataset.role;
+        const thread = state.conversations[state.courseId].teach;
+        const greeting = TEACH_ROLES[state.teachRole].greeting[state.courseId];
+        if (thread.length <= 1) {
+          thread[0] = { id: 't_' + Date.now(), role: 'assistant', answerType: TEACH_ROLES[state.teachRole].name, text: greeting, citations: [] };
+        } else {
+          thread.push({ id: 't_' + Date.now(), role: 'assistant', answerType: TEACH_ROLES[state.teachRole].name, text: greeting, citations: [] });
+        }
+        renderAll();
+        return;
+      }
+
+      const citeBtn = e.target.closest('.cite-chip');
+      if (citeBtn) {
+        if (!currentViewSupportsSources()) return;
+        state.activeSourceId = Number(citeBtn.dataset.cite);
+        state.sourceDrawerOpen = true;
+        renderPages();
+        renderSourceDrawer();
+        return;
+      }
+
+      if (e.target.id === 'quickOpenScaffold') {
+        state.scaffoldOpen = !state.scaffoldOpen;
+        renderChatContextBar();
+        renderScaffoldTray();
+        return;
+      }
+
+      const clusterBtn = e.target.closest('.cluster-btn');
+      if (clusterBtn) {
+        state.scaffoldCluster = clusterBtn.dataset.cluster;
+        renderScaffoldTray();
+        return;
+      }
+
+      const cardBtn = e.target.closest('.scaffold-card');
+      if (cardBtn) {
+        const card = SCAFFOLD_CLUSTERS[state.scaffoldCluster].cards[Number(cardBtn.dataset.cardIdx)];
+        const input = $('chatInput');
+        input.value = card.frame;
+        input.focus();
+        showToast(`已填入「${card.name}」句式框架`);
+        return;
+      }
+
+      const verBtn = e.target.closest('.ver-btn');
+      if (verBtn) {
+        state.pracVersion = verBtn.dataset.ver;
+        state.pracSubmitted = false;
+        renderAll();
+        showToast(`已切换至等价题目 版本 ${state.pracVersion}`);
+        return;
+      }
+
+      if (e.target.id === 'togglePracScaffoldBtn') {
+        state.pracAnswer = $('pracInput') ? $('pracInput').value : state.pracAnswer;
+        state.pracScaffoldOpen = !state.pracScaffoldOpen;
+        renderPracticePage();
+        return;
+      }
+
+      const pClusterBtn = e.target.closest('.pcluster-btn');
+      if (pClusterBtn) {
+        state.pracAnswer = $('pracInput') ? $('pracInput').value : state.pracAnswer;
+        state.pracCluster = pClusterBtn.dataset.pcluster;
+        renderPracticePage();
+        return;
+      }
+
+      const pCardBtn = e.target.closest('.pcard-btn');
+      if (pCardBtn) {
+        const card = SCAFFOLD_CLUSTERS[state.pracCluster].cards[Number(pCardBtn.dataset.pcard)];
+        const inp = $('pracInput');
+        inp.value = card.frame;
+        state.pracAnswer = card.frame;
+        inp.focus();
+        showToast(`已填入「${card.name}」句式框架`);
+        return;
+      }
+
+      if (e.target.id === 'submitPracBtn') {
+        const val = $('pracInput').value.trim();
+        if (!val) {
+          showToast('请先输入你的作答再提交');
+          return;
+        }
+        state.pracAnswer = val;
+        state.pracSubmitted = true;
+        renderAll();
+        return;
+      }
+
+      if (e.target.id === 'replanPathBtn') {
+        state.pathAdjusted = !state.pathAdjusted;
+        renderPathPage();
+        showToast(state.pathAdjusted ? '已根据最新画像重排学习路径' : '已恢复初始学习路径');
+        return;
+      }
+    });
+
+    $('pracScope').addEventListener('change', (e) => {
+      state.pracScope = e.target.value;
+      state.pracSubmitted = false;
+      renderAll();
+    });
+
+    $('pracCategory').addEventListener('change', (e) => {
+      state.pracCategory = e.target.value;
+      state.pracSubmitted = false;
+      renderAll();
+    });
+
+    $('pracDiff').addEventListener('change', (e) => {
+      state.pracDiff = e.target.value;
+      state.pracSubmitted = false;
+      renderAll();
+    });
+
+    $('generatePracBtn').addEventListener('click', () => {
+      const vers = ['A', 'B', 'C'];
+      const next = vers[(vers.indexOf(state.pracVersion) + 1) % vers.length];
+      state.pracVersion = next;
+      state.pracSubmitted = false;
+      renderAll();
+      showToast(`已生成等价新题（版本 ${next}）`);
+    });
+
+    $('sendBtn').addEventListener('click', handleSend);
+    $('chatInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleSend();
+      }
+    });
+
+    $('toggleScaffoldBtn').addEventListener('click', () => {
+      state.scaffoldOpen = !state.scaffoldOpen;
+      renderChatContextBar();
+      renderScaffoldTray();
+    });
+
+    $('toggleSourceBtn').addEventListener('click', () => {
+      if (!currentViewSupportsSources()) return;
+      state.sourceDrawerOpen = !state.sourceDrawerOpen;
+      renderPages();
+      renderSourceDrawer();
+    });
+
+    $('closeSourceBtn').addEventListener('click', () => {
+      state.sourceDrawerOpen = false;
+      renderPages();
+      renderSourceDrawer();
+    });
+
+    $('toggleLeftBtn').addEventListener('click', () => {
+      const sb = $('leftSidebar');
+      const isHiddenOnDesktop = sb.classList.contains('lg:hidden');
+      if (window.innerWidth >= 1024) {
+        sb.classList.toggle('lg:hidden', !isHiddenOnDesktop);
+      } else {
+        sb.classList.remove('-translate-x-full');
+        $('mobileBackdrop').classList.remove('hidden');
+      }
+    });
+
+    function closeMobileSidebar() {
+      $('leftSidebar').classList.add('-translate-x-full');
+      $('mobileBackdrop').classList.add('hidden');
+    }
+    $('closeLeftBtn').addEventListener('click', closeMobileSidebar);
+    $('mobileBackdrop').addEventListener('click', closeMobileSidebar);
+
+    $('newSessionBtn').addEventListener('click', () => {
+      state.page = 'chat';
+      state.conversations[state.courseId][state.mode] = [
+        {
+          id: 'init_' + Date.now(),
+          role: 'assistant',
+          answerType: state.mode === 'rag' ? '新会话' : state.mode === 'socratic' ? '苏格拉底引导' : TEACH_ROLES[state.teachRole].name,
+          text: state.mode === 'rag'
+            ? `已开启新的《${getActiveCourse().name}》学习会话，请直接输入你的问题。`
+            : state.mode === 'socratic'
+            ? `请说出一个你正在思考的概念或疑问，我会用提问陪你一步步推演。`
+            : TEACH_ROLES[state.teachRole].greeting[state.courseId],
+          citations: []
+        }
+      ];
+      renderAll();
+      showToast('已创建新会话');
+    });
+
+    $('openDocsModalBtn').addEventListener('click', () => {
+      renderDocsModal();
+      $('docsModal').classList.remove('hidden');
+      $('docsModal').classList.add('flex');
+    });
+    $('closeDocsModalBtn').addEventListener('click', () => {
+      $('docsModal').classList.add('hidden');
+      $('docsModal').classList.remove('flex');
+    });
+    $('mockUploadBtn').addEventListener('click', () => {
+      const course = getActiveCourse();
+      course.docs.push({ name: `补充讲义_${course.docs.length + 1}.pdf`, type: 'PDF', chunks: 24, status: '已索引' });
+      renderDocsModal();
+      renderSidebar();
+      showToast('已模拟导入并完成向量索引');
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>

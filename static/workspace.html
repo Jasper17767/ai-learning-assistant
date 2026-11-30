@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智学助手</title>
+<style>
+[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:#f9fafb;color:#111827;font:15px/1.6 "Microsoft YaHei",sans-serif}header,aside,article,section,dialog{background:white;border:1px solid #e5e7eb}header{padding:13px 22px;display:flex;justify-content:space-between;align-items:center}aside{width:245px;padding:18px;min-height:90vh}main{display:flex}article{width:min(800px,100%);margin:22px auto;padding:24px;border-radius:16px;min-width:0}button,input,textarea,select{font:inherit;border:1px solid #dce0e7;border-radius:8px;padding:7px;margin:4px;color:inherit;background:white}button{cursor:pointer}button:hover,button[aria-current=true]{background:#eef2ff;color:#3b5bdb}.primary{background:#3b5bdb;color:white}textarea{width:100%;min-height:85px}section{padding:12px;margin:10px 0;border-radius:10px}aside button{display:block;text-align:left;width:100%}small{color:#596273}pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}#status{color:#a23124}dialog{border-radius:12px;max-width:min(90vw,500px)}@media(max-width:650px){main{display:block}aside{width:100%;min-height:0}aside button{width:auto;display:inline}article{margin:0;border-radius:0;padding:14px}}
+</style>
+<header><strong>▣ 智学助手</strong><span><small id="mode"></small> <button id="logout" hidden>退出</button></span></header>
+<p id="status" role="status"></p>
+<main hidden id="workspace"><aside><small>当前课程</small><div id="courses"></div><button id="addCourse">＋ 新建课程</button><hr><div id="nav"></div><hr><small>近期会话</small><div id="sessions"></div><button id="addSession">＋ 新建会话</button></aside><article id="view"></article></main>
+<dialog id="auth"><form id="loginForm"><h2>登录智学助手</h2><label>用户名 <input name="username" required minlength="2" autocomplete="username"></label><br><label>密码 <input name="password" type="password" required minlength="8" autocomplete="current-password"></label><br><button class="primary" value="login">登录</button><button value="register">注册</button><p id="authError" role="alert"></p></form></dialog>
+<script type="module">
+const $=id=>document.getElementById(id);
+let token=sessionStorage.getItem('learningToken'), cid=0,sid=0,page='chat',cards={},exercise=null,busy=false;
+const pages={docs:'课程资料库',chat:'对话与引导',learn:'讲解 · 对比 · 总结',practice:'练习与反馈',path:'目标与学习路径',records:'学习记录'};
+const el=(tag,text)=>Object.assign(document.createElement(tag),text==null?{}:{textContent:text});
+function button(label,fn,parent,primary=false){const b=el('button',label);if(primary)b.className='primary';b.onclick=()=>run(fn);parent.append(b);return b;}
+async function run(fn){if(busy)return;busy=true;$('status').textContent='';try{await fn();}catch(e){$('status').textContent=e.message;}finally{busy=false;}}
+async function api(path,method='GET',data){const form=data instanceof FormData;const response=await fetch('/api'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(!form&&data?{'Content-Type':'application/json'}:{})},body:data?(form?data:JSON.stringify(data)):undefined});const j=await response.json();if(!response.ok){if(response.status===401&&token)signOut();throw Error(typeof j.detail==='string'?j.detail:'操作失败，请检查输入');}return j.data;}
+function signOut(){sessionStorage.removeItem('learningToken');token=null;cid=sid=0;$('workspace').hidden=true;$('logout').hidden=true;if(!$('auth').open)$('auth').showModal();}
+$('logout').onclick=signOut;
+$('auth').oncancel=e=>e.preventDefault();
+$('loginForm').onsubmit=async e=>{e.preventDefault();$('authError').textContent='';try{token=(await api('/auth/'+e.submitter.value,'POST',Object.fromEntries(new FormData(e.currentTarget)))).token;sessionStorage.setItem('learningToken',token);$('auth').close();await refresh();}catch(err){$('authError').textContent=err.message;}};
+function select(parent,options){const s=el('select');for(const [v,label] of Object.entries(options)){const o=el('option',label);o.value=v;s.append(o);}parent.append(s);return s;}
+function input(parent,hint,tag='input'){const i=el(tag);i.placeholder=hint;i.setAttribute('aria-label',hint);parent.append(i);return i;}
+function sources(parent,refs){if(!refs?.length)return;const d=el('details');d.append(el('summary','来源依据 · '+refs.length));refs.forEach((r,i)=>d.append(el('pre',`[${i+1}] ${r.document} · ${r.section} · 片段 ${r.chunk}\n${r.snippet}`)));parent.append(d);}
+function scaffold(parent,field){return select(parent,{'':'句式脚手架',...cards});}
+function bindFrame(s,t){s.onchange=()=>{if(s.value){t.value+=(t.value?'\n':'')+cards[s.value];t.focus();}};}
+async function refresh(){const courses=await api('/courses');cards=await api('/scaffolds/cards');$('workspace').hidden=false;$('logout').hidden=false;if(!courses.some(c=>c.id===cid)){cid=courses[0]?.id||0;sid=0;exercise=null;}$('courses').replaceChildren();for(const c of courses)button(c.name,async()=>{cid=c.id;sid=0;exercise=null;await refresh();},$('courses')).setAttribute('aria-current',c.id===cid);$('sessions').replaceChildren();if(cid){const sessions=await api(`/courses/${cid}/sessions`);if(!sessions.some(s=>s.id===sid))sid=sessions.at(-1)?.id||0;for(const s of sessions)button(s.title,async()=>{sid=s.id;page='chat';await render();},$('sessions')).setAttribute('aria-current',s.id===sid);}await render();}
+$('addCourse').onclick=()=>run(async()=>{const name=prompt('课程名称');if(name?.trim()){cid=(await api('/courses','POST',{content:name})).id;sid=0;exercise=null;page='docs';await refresh();}});
+$('addSession').onclick=()=>run(async()=>{if(!cid)throw Error('请先新建课程');const title=prompt('会话名称','新学习会话');if(title?.trim()){sid=(await api('/sessions','POST',{content:title,course_id:cid})).id;page='chat';await refresh();}});
+async function render(){
+ $('nav').replaceChildren();for(const [k,label] of Object.entries(pages))button(label,async()=>{page=k;await render();},$('nav')).setAttribute('aria-current',k===page);
+ const v=$('view');v.replaceChildren(el('h2',pages[page]));if(!cid){v.append(el('p','请先新建一门课程。'));return;}
+ const root=`/courses/${cid}`;
+ if(page==='docs'){
+  const file=el('input');file.type='file';file.accept='.pdf,.docx,.md,.txt';v.append(file);
+  button('上传并索引',async()=>{if(!file.files[0])throw Error('请选择文件');const f=new FormData();f.append('file',file.files[0]);await api(root+'/documents','POST',f);await render();},v,true);
+  for(const d of await api(root+'/documents')){const row=el('section',d.name+' · '+d.chunks+' 个片段');button('删除资料',async()=>{if(confirm('删除这份资料？历史引用仍会保留。')){await api(root+'/documents/'+d.id,'DELETE');await render();}},row);v.append(row);}
+  button('删除课程',async()=>{if(confirm('删除课程及其资料、会话和记录？')){await api(root,'DELETE');await refresh();}},v);
+ }
+ if(page==='chat'){
+  if(!sid){v.append(el('p','请先新建会话，再开始提问。'));return;}
+  for(const m of await api('/sessions/'+sid+'/messages')){const row=el('section');row.append(el('strong','你 · '+m.question),el('small','　'+m.type),el('pre',m.content));sources(row,m.citations);v.append(row);}
+  const mode=select(v,{rag:'资料问答',socratic:'苏格拉底引导',teach:'以教促学',open:'开放性解释'}),role=select(v,{peer:'同伴',tutee:'学徒',challenger:'挑战者',control:'中性对照'});
+  const box=input(v,'输入问题或你的理解','textarea'),frame=scaffold(v,box);bindFrame(frame,box);
+  const send=button('发送',async()=>{await api('/sessions/'+sid+'/messages','POST',{content:box.value,mode:mode.value,role:role.value,scaffold:frame.value});const settings=[mode.value,role.value];await render();const controls=v.querySelectorAll('select');controls[0].value=settings[0];controls[1].value=settings[1];v.querySelector('textarea').focus();},v,true);
+  box.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click();}};
+ }
+ if(page==='learn'){
+  const action=select(v,{explain:'知识讲解',compare:'概念对比',summarize:'章节总结',plan:'学习计划'}),topic=input(v,'主题或章节');
+  const out=el('section');button('生成',async()=>{const r=await api('/learn/'+action.value,'POST',{content:topic.value,course_id:cid});out.replaceChildren(el('pre',r.content));sources(out,r.citations);},v,true);v.append(out);
+ }
+ if(page==='practice'){
+  const topic=input(v,'知识范围'),cat=select(v,{concept:'概念',practice:'实践',higher:'高阶'}),level=select(v,{basic:'基础',medium:'进阶',hard:'挑战'}),version=select(v,{A:'版本 A',B:'版本 B',C:'版本 C'});
+  if(exercise){topic.value=exercise.topic;cat.value=exercise.category;level.value=exercise.level;version.value=exercise.version;}
+  button('生成练习',async()=>{exercise=await api('/exercises/generate','POST',{content:topic.value,course_id:cid,category:cat.value,level:level.value,version:version.value});await render();},v,true);
+  if(exercise){const row=el('section',exercise.stem);v.append(row);const box=input(row,'写下你的答案','textarea'),frame=scaffold(row,box);bindFrame(frame,box);const out=el('div');button('提交作答',async()=>{const r=await api('/exercises/'+exercise.id+'/answer','POST',{content:box.value,scaffold:frame.value});out.replaceChildren(el('pre',r.feedback));sources(out,exercise.refs);},row,true);row.append(out);}
+ }
+ if(page==='path'){
+  const topic=input(v,'你想达成什么学习目标？');
+  button('生成路径',async()=>{await api('/goals','POST',{content:topic.value,course_id:cid});await render();},v,true);
+  for(const g of await api(root+'/goals')){
+   const row=el('section');row.append(el('strong',g.goal));const check=[];
+   for(const n of g.nodes){const label=el('label');const box=el('input');box.type='checkbox';box.checked=n.status==='done';box.disabled=!g.confirmed;label.append(box,n.label);row.append(el('br'),label);check.push([box,n.id]);}
+   button(g.confirmed?'保存进度':'确认路径',async()=>{await api('/goals/'+g.id+'/path','PUT',{confirmed:true,done:check.filter(([b])=>b.checked).map(([,id])=>id)});await render();},row);v.append(row);
+  }
+ }
+ if(page==='records'){const records=await api(root+'/records');v.append(el('p',`对话 ${records.message_count} 轮 · 作答 ${records.attempts.length} 次 · 学习活动 ${records.activities.length} 次`));for(const r of records.attempts.slice().reverse())v.append(el('section',r.topic+'：'+r.feedback));}
+}
+run(async()=>{const h=await api('/health');$('mode').textContent=(h.model?'DeepSeek 已配置':'离线模式')+' · '+(h.retrieval==='vector'?'混合检索':'关键词检索');if(token)await refresh();else signOut();});
+</script>
+</html>
+
