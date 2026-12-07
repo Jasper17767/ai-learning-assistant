@@ -1,5 +1,7 @@
 import {createApp} from './vue.runtime.js';
 import {CardDialogue} from './card-dialogue.js';
+import {GuidedWorkspace} from './guided-workspace.js';
+import {ModelSettings} from './model-ui.js';
 
 const graphStatuses = {
   pending: '待生成', generating: '正在生成', ready: '已生成课程图谱',
@@ -7,11 +9,13 @@ const graphStatuses = {
 };
 
 createApp({
-  components: {CardDialogue},
+  components: {CardDialogue, GuidedWorkspace, ModelSettings},
   data: () => ({
     token: sessionStorage.getItem('learningToken'),
+    modelSettingsOpen: false,
     username: '', password: '',
     courses: [], cid: 0, sid: 0, sessions: [], docs: [], messages: [], goals: [], profile: null, blocks: [],
+    workspaceTitle: '',
     profileTab: 'course', selectedProfileNode: '',
     activeBlockId: '', checkpointDrafts: {}, checkpointReflection: '',
     dialoguePageKey: 'reading', deckSessionVersion: 0, noteReturnPage: null,
@@ -342,6 +346,7 @@ createApp({
     logout() {
       sessionStorage.removeItem('learningToken');
       this.token = null;
+      this.modelSettingsOpen = false;
       this.sourceItems = null; this.sourcesOpen = false; this.navOpen = false;
       this.cid = 0; this.sid = 0;
       this.courses = []; this.sessions = []; this.docs = []; this.messages = []; this.goals = []; this.profile = null; this.blocks = [];
@@ -357,7 +362,7 @@ createApp({
       await this.course(this.cid || this.courses[0]?.id || 0);
     },
     async course(id) {
-      this.cid = id;
+      this.cid = id; this.workspaceTitle = '';
       this.navOpen = false;
       this.sid = 0; this.output = null; this.messages = []; this.docs = [];
       this.setCards([]);
@@ -378,10 +383,8 @@ createApp({
       this.page = p; this.output = null;
       if (!this.cid) return;
       const base = '/courses/' + this.cid;
-      if (p === 'studio') {
-        await this.loadBlocks();
-        await this.chooseSession(this.sid, true);
-      }
+      // GuidedWorkspace owns session state, project files and progression.
+
       if (p === 'path') {
         [this.goals, this.material] = await Promise.all([this.api(base + '/goals'), this.api(base + '/material')]);
       }
@@ -740,16 +743,7 @@ createApp({
       delete this.cardAnswers[card.id];
       if (this.assistantQuote?.stored_id === card.id) this.cancelAssistantQuote();
     },
-    async openFeedback() {
-      this.navOpen = false;
-      if (this.page !== 'studio') await this.open('studio');
-      if (!this.activeBlock) {
-        const target = this.currentBlock || this.blocks.at(-1);
-        if (target) this.selectBlock(target.id);
-      }
-      this.studioPanel = 'dialogue';
-      this.goToDialoguePage('checkpoint');
-    },
+    async openFeedback() { await this.goto('studio'); },
     async loadFeedback() {
       const request = ++this.feedbackRequest;
       this.feedbackHistory = [];

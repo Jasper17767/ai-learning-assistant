@@ -1,4 +1,7 @@
+import {ReplyMetrics, ThinkingIndicator} from './model-ui.js';
+
 export const CardDialogue = {
+  components: {ReplyMetrics, ThinkingIndicator},
   props: {
     cardKey: {type: String, required: true},
     turns: {type: Array, default: () => []},
@@ -50,9 +53,11 @@ export const CardDialogue = {
           <p><strong>你：</strong>{{turn.question}}</p>
           <small>{{turn.label || turn.type}}<template v-if="turn.role && (turn.mode==='teach' || turn.type==='解释式学习')"> · {{({peer:'同伴',tutee:'学徒',challenger:'挑战者',control:'中性记录'})[turn.role]}}</template></small>
           <p>{{turn.content}}</p>
+          <reply-metrics :metrics="turn.metrics"></reply-metrics>
           <button v-if="turn.citations?.length && onSources" type="button" class="studio-link" @click="onSources(turn.citations,0)">查看引用</button>
         </div>
       </div>
+      <thinking-indicator v-if="waiting"></thinking-indicator>
       <form class="study-fields card-dialogue-form" @submit.prevent="submit">
         <label>你的问题或解释
           <textarea ref="input" v-model="draft" rows="2" maxlength="2000" :readonly="waiting" placeholder="说说你的判断，或指出具体卡点"

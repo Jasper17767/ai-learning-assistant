@@ -9,6 +9,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/assets/workbench.css" />
+  <link rel="stylesheet" href="/assets/guided-workspace.css" />
+  <link rel="stylesheet" href="/assets/model-ui.css" />
 </head>
 <body>
 <div id="app" v-cloak class="h-screen w-screen bg-[#F9FAFB] text-[#111827]">
@@ -97,6 +99,10 @@
             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/></svg>
             <span>知识图谱与画像</span>
           </button>
+          <button @click="modelSettingsOpen=true;navOpen=false" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-[#4B5563] hover:bg-[#F3F4F6] transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h12M3 5h2M3 12h12M19 12h2M9 19h12M3 19h2"/><circle cx="7" cy="5" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="7" cy="19" r="2"/></svg>
+            <span>模型与 API Key</span>
+          </button>
         </nav>
 
       </div>
@@ -113,7 +119,11 @@
 
     <!-- 主工作区 -->
     <main class="flex-1 flex flex-col min-w-0 h-full bg-[#F9FAFB]">
-      <header class="h-14 bg-white/85 backdrop-blur-sm border-b border-[#E5E7EB] px-4 flex items-center justify-between gap-3 shrink-0">
+      <header v-if="page==='studio'" class="learning-topbar">
+        <div class="learning-top-left"><button class="learning-brand" @click="navOpen=!navOpen" aria-label="打开导航"><span class="learning-brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m5 5 7 4 7-4M5 12l7 4 7-4M5 5v12l7 4 7-4V5M12 9v12"/></svg></span><span>智学助手</span></button><span class="learning-top-divider"></span><span class="learning-course-name">{{courses.find(c=>c.id===cid)?.name || '选择课程'}}</span><span v-if="workspaceTitle" class="learning-breadcrumb-divider">/</span><strong v-if="workspaceTitle" class="learning-project-name">{{workspaceTitle}}</strong></div>
+        <div class="learning-top-actions"><div id="workspace-layout-controls"></div><button class="learning-top-action" @click="run(openDocsModal)">课程资料</button><button class="learning-top-action" @click="run(()=>goto('profile'))">知识图谱</button><button class="learning-avatar" @click="navOpen=!navOpen" aria-label="账号与课程导航">{{username.slice(0,1) || '学'}}</button></div>
+      </header>
+      <header v-else class="h-14 bg-white/85 backdrop-blur-sm border-b border-[#E5E7EB] px-4 flex items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-2 min-w-0">
           <button class="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] transition-colors" :class="{'lg:hidden':page!=='studio'}" @click="navOpen=!navOpen" aria-label="打开导航">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
@@ -153,401 +163,8 @@
         </div>
 
         <template v-else>
-          <section v-if="page==='studio'" class="studio" :data-panel="studioPanel" aria-label="学习工作台">
-            <nav class="studio-mobile-nav" aria-label="工作台面板">
-              <button v-for="(label,panel) in studioPanels" :key="panel" @click="studioPanel=panel"
-                :aria-pressed="studioPanel===panel">{{label}}</button>
-            </nav>
-
-            <aside class="studio-panel studio-index" aria-labelledby="studio-index">
-              <header class="studio-panel-head">
-                <h2 id="studio-index">学习索引</h2>
-                <button class="studio-link" @click="run(openDocsModal)">课程资料</button>
-              </header>
-              <div class="studio-index-sections">
-                <section class="index-section" :class="{'index-section-open':unitsOpen}">
-                  <header class="index-section-head">
-                    <button type="button" class="index-toggle" @click="unitsOpen=!unitsOpen" :aria-expanded="unitsOpen" aria-controls="unit-index-list">
-                      <span>{{unitsOpen ? '▾' : '▸'}} 学习单元</span>
-                      <small>{{blocks.filter(b=>b.status==='done').length}} / {{blocks.length}}</small>
-                    </button>
-                  </header>
-                  <div v-show="unitsOpen" id="unit-index-list" class="index-section-body">
-                    <p v-if="blocks.some(block=>block.debug_unlocked)" class="studio-muted">开发调试模式 · 所有小节均可进入</p>
-                    <p v-if="!blocks.length" class="studio-muted">{{docs.length ? '当前资料没有可用于学习单元的正文。请导入包含概念解释、示例或操作步骤的资料。' : '导入课程资料后可开始学习。'}}</p>
-                    <nav class="studio-list" aria-label="学习单元">
-                      <template v-for="(block,i) in blocks" :key="block.id">
-                        <p v-if="i===0 || blocks[i-1].stage!==block.stage" class="studio-group">{{block.stage}}</p>
-                        <button @click="selectBlock(block.id)" :disabled="busy || cardSending || block.status==='locked'" :aria-current="activeBlockId===block.id ? 'step' : null">
-                          <span>{{block.index}}. {{block.title}}</span>
-                          <small>{{block.debug_unlocked ? '调试解锁' : block.status==='locked' ? '待解锁' : block.status==='done' ? '已完成' : '进行中'}}</small>
-                        </button>
-                      </template>
-                    </nav>
-                  </div>
-                </section>
-                <section class="index-section index-sessions" :class="{'index-section-open':sessionsOpen}">
-                  <header class="index-section-head">
-                    <button type="button" class="index-toggle" @click="sessionsOpen=!sessionsOpen" :aria-expanded="sessionsOpen" aria-controls="session-index-list">
-                      <span>{{sessionsOpen ? '▾' : '▸'}} 会话</span><small>{{sessions.length}}</small>
-                    </button>
-                    <button class="studio-link" @click="run(()=>create('sessions'))" :disabled="busy || cardSending">新建</button>
-                  </header>
-                  <div v-show="sessionsOpen" id="session-index-list" class="index-section-body">
-                    <button class="studio-free" @click="selectBlock('')" :disabled="busy || cardSending" :aria-pressed="!activeBlock">自由对话</button>
-                    <div class="studio-list" aria-label="历史会话">
-                      <button v-for="session in sessions" :key="session.id" @click="run(()=>chooseSession(session.id,true))"
-                        :disabled="busy || cardSending" :aria-pressed="session.id===sid"><span>{{session.title}}</span></button>
-                    </div>
-                  </div>
-                </section>
-              </div>
-            </aside>
-
-            <section class="studio-panel studio-dialogue" aria-labelledby="studio-dialogue">
-              <header class="studio-panel-head">
-                <h2 id="studio-dialogue">学习对话</h2>
-                <div class="study-buttons">
-                  <span class="studio-scope">{{activeBlock?.title || '自由对话'}}</span>
-                  <button class="studio-link" type="button" @click="run(openFeedback)">练习与反馈</button>
-                </div>
-              </header>
-              <div class="deck-status">
-                <p v-if="guidanceLoading" class="studio-muted" role="status">助教正在根据本节内容和学习记录安排卡片与检查点…</p>
-                <p v-else-if="guidanceError" class="studio-muted" role="alert">{{guidanceError}}
-                  <button type="button" class="studio-link" @click="loadGuidance()">重试</button>
-                </p>
-              </div>
-              <div :key="dialogueScope" class="deck-viewport studio-card-column" aria-roledescription="轮播" aria-label="本小节学习卡片">
-                <div class="deck-track" :inert="sourcesOpen" :style="{transform:'translateX(-'+(dialoguePageIndex*100)+'%)'}">
-                  <section v-for="(slide,slideIndex) in dialoguePages" :key="slide.key" class="deck-slide"
-                    :inert="slideIndex!==dialoguePageIndex" :aria-hidden="slideIndex!==dialoguePageIndex"
-                    :aria-label="(slideIndex+1)+' / '+dialoguePages.length+' · '+slide.title">
-                    <template v-if="slide.kind==='reading'">
-                <article class="studio-unit deck-card" data-card-kind="reading" open>
-                  <h3 class="deck-reading-title">课程资料 · {{activeBlock.title}}</h3>
-                  <div class="studio-unit-body">
-                    <p class="text-sm text-[#374151] leading-relaxed">{{activeBlock.activity}}</p>
-                    <section class="studio-stack" aria-labelledby="unit-reading-title">
-                      <h3 id="unit-reading-title" class="studio-subhead">单元原文</h3>
-                      <p v-if="blockReadingLoading" class="studio-muted" role="status">正在加载章节原文…</p>
-                      <div v-else-if="blockReadingError" class="studio-stack">
-                        <p class="studio-muted" role="status">无法加载章节原文。{{blockReadingError}}</p>
-                        <button class="studio-link" type="button" @click="loadBlockReading">重新加载</button>
-                      </div>
-                      <template v-else>
-                        <details v-for="(section,i) in blockReading" :key="i" class="studio-source studio-reading" :open="i===readingFocus">
-                          <summary>{{section.section}}</summary>
-                          <p class="studio-muted">{{section.document}}</p>
-                          <div class="studio-reading-text">{{section.text}}</div>
-                        </details>
-                        <p v-if="!blockReading.length" class="studio-muted">当前单元没有可读取的章节原文。</p>
-                      </template>
-                    </section>
-                    <details v-if="activeBlock.citations.length" class="studio-source">
-                      <summary>引用原文问助教</summary>
-                      <div class="studio-stack mt-2">
-                        <details v-for="(ref,i) in activeBlock.citations" :key="i" class="studio-source" :open="i===0">
-                          <summary>[{{i+1}}] {{ref.section}}</summary>
-                          <p class="studio-muted">{{ref.document}} · 片段 {{ref.chunk}}</p>
-                          <p>{{ref.snippet}}</p>
-                          <button class="studio-link" @click="quoteBlockSource(i)" :disabled="busy">引用此段问助教</button>
-                        </details>
-                      </div>
-                    </details>
-
-                    <card-dialogue ref="readingDialogue" card-key="reading" label="讨论本节原文"
-                      :turns="turnsFor('reading')" :frames="cardFrames" :busy="busy || cardSending || blockHelpLoading"
-                      :send="(q,f)=>sendBlockCard('reading',q,f)"
-                      :on-sources="showSources"></card-dialogue>
-                  </div>
-                </article>
-                    </template>
-                    <template v-else-if="slide.kind==='free'">
-                <article class="study-card deck-card" data-card-kind="dialogue" aria-label="自由对话卡">
-                  <h3 class="study-card-label">自由对话</h3>
-                  <card-dialogue card-key="free" label="课程讨论" opener="可以问课程问题、推敲思路，或试着向助教讲解一个概念。"
-                    :turns="freeTurns" :frames="cardFrames" :busy="busy || cardSending" :send="(q,f)=>sendFreeCard(q,f)"
-                    :on-sources="showSources" start-open></card-dialogue>
-                </article>
-                    </template>
-                    <template v-else-if="slide.kind==='guide'">
-                      <template v-for="guide in [slide.item]" :key="guide.id">
-                <article class="study-card deck-card" :data-card-kind="guide.kind">
-                  <div class="study-card-label">{{guide.bridge_keys?.length ? '关联巩固' : cardLabels[guide.kind]}} · 助教安排</div>
-                  <div class="studio-subhead"><h3>{{guide.title}}</h3><button class="studio-link" type="button"
-                    @click="setAssistantQuote({card:'guide:'+guide.id,title:guide.title,content:guide.content})" :disabled="busy || cardSending">引用给助教</button></div>
-                  <p class="studio-muted">{{guide.reason}}</p>
-                  <div class="study-copy" @click="onBodyClick($event,guide)" v-html="formatText(guide.content)"></div>
-                  <card-dialogue :card-key="'guide:'+guide.id" :opener="guide.opener" :turns="turnsFor('guide:'+guide.id)"
-                    :frames="cardFrames" :busy="busy || cardSending || blockHelpLoading" :send="(q,f)=>sendBlockCard('guide:'+guide.id,q,f)"
-                    :on-sources="showSources"></card-dialogue>
-                </article>
-                      </template>
-                    </template>
-                    <template v-else-if="slide.kind==='checkpoint'">
-                <article class="study-card study-checkpoint deck-card" data-card-kind="checkpoint" aria-label="检查点与反馈">
-                    <h3 class="study-card-label">检查点与反馈</h3>
-                    <p class="studio-muted mt-1">{{activeBlock.status==='done' ? '本节已完成' : `已通过 ${checkpointProgress.passed} / ${checkpointProgress.total} 项 · 全部必做项通过后解锁下一节`}}</p>
-                    <div v-if="activeBlock.practice_state==='pending'" class="studio-muted mt-2" role="status">
-                      {{practicePlanLoading ? '正在判断本节是否需要编程实操…' : practicePlanError}}
-                      <button v-if="practicePlanError" type="button" class="studio-link" @click="loadPracticePlan">重试</button>
-                    </div>
-                    <details v-for="(question,i) in activeBlock.questions" :id="'task-'+question.id" :key="question.id" class="studio-source mt-2" :open="question.id===activeBlock.question.id && activeBlock.status!=='done'">
-                      <summary>{{i+1}}. {{question.related_to ? '关联巩固（选做） · ' : ''}}{{question.topic || question.evidence?.section || '阅读诊断'}} · {{question.last_attempt?.assessment?.status==='passed' ? '已通过' : question.last_attempt?.assessment?.status==='retry' ? '需修改' : '检查点'}}</summary>
-                      <div class="studio-subhead"><p class="studio-muted">{{question.reason}}</p><button type="button" class="studio-link"
-                        @click="quoteQuestion(question)" :disabled="busy || cardSending">引用给助教</button></div>
-                      <p class="text-sm text-[#111827] leading-relaxed">{{question.prompt}}</p>
-                      <details v-if="question.evidence" class="studio-source mt-2" open>
-                        <summary>作答原文 · {{question.evidence.section}}</summary>
-                        <p>{{question.evidence.snippet}}</p>
-                      </details>
-                      <details v-if="question.current_evidence && (question.current_evidence.chunk!==question.evidence.chunk || question.current_evidence.document_id!==question.evidence.document_id)" class="studio-source mt-2">
-                        <summary>本节依据 · {{question.current_evidence.section}}</summary>
-                        <p>{{question.current_evidence.snippet}}</p>
-                      </details>
-                      <form v-if="(activeBlock.status==='current' || question.related_to) && question.level!=='unavailable' && question.last_attempt?.assessment?.status!=='passed'" @submit.prevent="run(()=>submitCheckpoint(question))">
-                        <textarea v-model="checkpointDrafts[question.id]" maxlength="5000" :aria-label="'检查点 '+(i+1)+' 作答'" rows="3" placeholder="用自己的话写出你的判断、依据或步骤" class="w-full mt-2 p-2 text-sm border border-[#E5E7EB] rounded-lg bg-white"></textarea>
-                        <button class="study-primary" type="submit" :disabled="busy || guidanceLoading || cardSending || activeBlock.practice_state==='pending' || !checkpointDrafts[question.id]?.trim() || question.last_attempt?.assessment?.status==='retry' && checkpointDrafts[question.id].trim()===question.last_attempt.answer">{{question.last_attempt?.assessment?.status==='unavailable' ? '重试评估' : '提交本题'}}</button>
-                      </form>
-                      <p v-else-if="question.last_attempt" class="text-sm whitespace-pre-wrap break-words">我的作答：{{question.last_attempt.answer}}</p>
-                      <div v-if="question.last_attempt" class="study-feedback" aria-live="polite">
-                        <strong>{{{passed:'评估通过',retry:'需要补充',unavailable:'评估暂不可用'}[question.last_attempt.assessment?.status] || '历史记录'}}</strong>
-                        <p v-if="question.last_attempt.assessment?.score != null">总分 {{question.last_attempt.assessment.score}} / 100 · 准确性 {{question.last_attempt.assessment.accuracy}} · 推理 {{question.last_attempt.assessment.reasoning}} · 原文依据 {{question.last_attempt.assessment.evidence}}</p>
-                        <p>{{question.last_attempt.feedback}}</p>
-                        <p v-if="question.last_attempt.assessment?.next_step">下一步　{{question.last_attempt.assessment.next_step}}</p>
-                      </div>
-                      <card-dialogue :card-key="'question:'+question.discussion_id" label="讨论这道检查点"
-                        :turns="turnsFor('question:'+question.discussion_id)" :frames="cardFrames"
-                        :busy="busy || guidanceLoading || cardSending || blockHelpLoading"
-                        :send="(q,f)=>sendBlockCard('question:'+question.discussion_id,q,f)" :on-sources="showSources"></card-dialogue>
-                    </details>
-                    <div v-if="activeBlock.practice" id="task-practice" class="studio-source mt-2" data-card-kind="code">
-                      <h4 class="study-card-label">必做编程实操 · {{activeBlock.practice.skill}} · {{practicePassed ? '已通过' : '待通过'}}</h4>
-                      <p class="text-sm">{{activeBlock.practice.prompt}}</p>
-                      <p class="studio-muted">{{activeBlock.practice.language}} · 模型预测输出或报错，不执行代码；模拟结果不会计入通关。</p>
-                      <p v-if="activeBlock.practice.example"><strong>公开样例</strong> · 输入 {{activeBlock.practice.example.input}}；预期 {{activeBlock.practice.example.expected}}</p>
-                      <label class="study-fields mt-2">实操代码
-                        <textarea v-model="practiceDraft.code" class="study-code" rows="7" maxlength="12000" spellcheck="false" :readonly="practicePassed || activeBlock.status==='done'" placeholder="编写或补全代码"></textarea>
-                      </label>
-                      <label v-if="!practicePassed && activeBlock.status==='current'" class="study-fields mt-2">推演输入（选填，正式评估使用任务用例）
-                        <textarea v-model="practiceDraft.inputs" rows="2" maxlength="1000"></textarea>
-                      </label>
-                      <div class="study-buttons mt-2">
-                        <template v-if="!practicePassed && activeBlock.status==='current'">
-                          <button class="study-secondary" @click="run(()=>revisePractice('save'))" :disabled="busy || !practiceEdited">保存代码</button>
-                          <button class="study-secondary" @click="run(()=>revisePractice('simulate'))" :disabled="busy || !practiceDraft.code.trim()">模型推演</button>
-                          <button class="study-primary" @click="run(()=>revisePractice('submit'))" :disabled="busy || !practiceDraft.code.trim()">提交实操评估</button>
-                        </template>
-                      </div>
-                      <div v-if="activeBlock.practice_progress?.analysis && !practiceEdited" class="study-feedback" aria-live="polite">
-                        <strong>{{{output:'预计输出',error:'预计错误',uncertain:'无法确定'}[activeBlock.practice_progress.analysis.status]}}</strong>
-                        <pre>{{activeBlock.practice_progress.analysis.result}}</pre>
-                        <p>{{activeBlock.practice_progress.analysis.explanation}}</p>
-                        <template v-if="activeBlock.practice_progress.assessment">
-                          <strong>{{practicePassed ? '实操通过' : '实操需要修改'}} · 用例 {{activeBlock.practice_progress.assessment.passed_cases}} / {{activeBlock.practice_progress.assessment.total_cases}}</strong>
-                          <p>{{activeBlock.practice_progress.assessment.feedback}}</p>
-                          <p>{{activeBlock.practice_progress.assessment.next_step}}</p>
-                        </template>
-                      </div>
-                      <button class="studio-link" type="button" @click="run(quotePractice)" :disabled="busy || cardSending">引用代码给助教</button>
-                      <card-dialogue card-key="practice" label="引用代码问助教" opener="提问时可附上当前代码和已有推演结果。"
-                        :turns="turnsFor('practice')" :frames="cardFrames" :busy="busy || cardSending || blockHelpLoading"
-                        :send="sendPracticeCard" :on-sources="showSources"></card-dialogue>
-                    </div>
-                    <div v-if="activeBlock.status==='done'" class="mt-3 space-y-2">
-                      <p v-if="!hasCheckpointAnswer && activeBlock.last_attempt" class="studio-muted">历史作答：{{activeBlock.last_attempt.answer}}</p>
-                      <label v-if="activeBlock.last_attempt?.assessment?.status==='passed' && activeBlock.last_attempt?.question?.kind!=='code'" class="block text-xs">反思（选填）
-                        <textarea v-model="checkpointReflection" maxlength="1000" rows="2" class="w-full mt-1 p-2 border rounded-lg"></textarea>
-                      </label>
-                      <button v-if="activeBlock.last_attempt?.assessment?.status==='passed' && activeBlock.last_attempt?.question?.kind!=='code'" class="studio-link" @click="run(reviewCheckpoint)" :disabled="busy || checkpointReflection.trim()===(activeBlock.last_attempt.reflection || '')">保存反思</button>
-                      <p v-else-if="activeBlock.last_attempt?.reflection" class="text-sm whitespace-pre-wrap">{{activeBlock.last_attempt.reflection}}</p>
-                      <button v-if="currentBlock" @click="selectBlock(currentBlock.id)" :disabled="busy" class="text-xs font-medium text-[#3B5BDB] hover:underline">进入下一单元 →</button>
-                      <p v-else class="text-xs font-medium text-[#047857]">课程单元已全部完成。</p>
-                    </div>
-                    <section class="checkpoint-history" aria-label="巩固与历史反馈">
-                      <h4 class="study-card-label">巩固与历史反馈</h4>
-                      <p class="studio-muted">巩固练习和关联题可帮助查漏补缺，不计入本节必做进度。</p>
-                  <div class="study-buttons">
-                    <button class="study-primary" type="button" @click="run(addReinforcement)" :disabled="busy || cardSending || guidanceLoading">针对本节安排一道巩固练习</button>
-                    <button class="studio-link" type="button" @click="run(loadFeedback)" :disabled="busy || feedbackLoading">刷新反馈</button>
-                  </div>
-                  <p v-if="feedbackLoading" class="studio-muted" role="status">正在加载本节评估记录…</p>
-                  <p v-else-if="feedbackError" class="studio-muted" role="alert">{{feedbackError}}</p>
-                  <details v-else-if="feedbackHistory.length" class="studio-source">
-                    <summary>本节最近 {{feedbackHistory.length}} 条评估记录（含各会话作答）</summary>
-                    <article v-for="entry in feedbackHistory" :key="entry.id" class="feedback-history-entry">
-                      <strong>{{{code:'编程实操',checkpoint:'检查点',reinforcement:'巩固练习'}[entry.kind]}} · {{entry.title}}</strong>
-                      <p class="studio-muted">{{{passed:'通过',retry:'需修改',unavailable:'待评估'}[entry.assessment?.status] || '学习记录'}}<template v-if="entry.assessment?.score!=null"> · {{entry.assessment.score}} / 100</template></p>
-                      <p>{{entry.feedback}}</p>
-                      <details><summary>我的作答</summary><pre>{{entry.answer}}</pre></details>
-                    </article>
-                  </details>
-                  <p v-else class="studio-muted">尚无评估记录，完成一次作答后会在这里汇总反馈。</p>
-                    </section>
-                </article>
-                    </template>
-                    <template v-else-if="slide.kind==='stored'">
-                  <template v-for="card in [slide.item]" :key="card.id">
-                    <article v-if="card.kind==='message'" class="study-card deck-card" data-card-kind="dialogue" aria-label="问答卡片">
-                        <p><strong>你：</strong>{{card.question}}</p>
-                        <span class="studio-muted">{{card.type || '助手回应'}}</span>
-                        <div @click="onBodyClick($event,card)" v-html="formatText(card.content)"></div>
-                        <button v-if="card.citations?.length" class="studio-link" @click="showSources(card.citations,0)">查看来源</button>
-                    </article>
-                    <article v-else :id="'study-card-'+card.id" class="study-card deck-card" :data-card-kind="card.kind" :aria-label="cardLabels[card.kind]+'卡片'">
-                      <div class="studio-subhead">
-                        <span class="study-card-label">{{cardLabels[card.kind]}}</span>
-                        <div class="study-buttons">
-                          <button type="button" class="studio-link" @click="run(()=>quoteStoredCard(card))" :disabled="busy || cardSending">引用给助教</button>
-                          <button type="button" class="studio-link card-delete" @click="run(()=>deleteCard(card))" :disabled="busy || cardSending">删除卡片</button>
-                        </div>
-                      </div>
-                      <h3 v-if="card.kind!=='code' && card.kind!=='note'">{{card.topic}}</h3>
-                      <form v-if="card.kind==='code'" class="study-fields" @submit.prevent="run(()=>reviseCode(card,true))">
-                        <p class="studio-muted">代码和输入将交给模型推演。结果是预测，代码不会执行。</p>
-                        <label>语言
-                          <input v-model="codeDrafts[card.id].language" maxlength="40" required>
-                        </label>
-                        <label :for="'code-'+card.id">代码</label>
-                        <textarea :id="'code-'+card.id" class="study-code" v-model="codeDrafts[card.id].code" rows="7"
-                          maxlength="12000" spellcheck="false" placeholder="在这里编写或粘贴代码"></textarea>
-                        <label>输入或运行条件（选填）
-                          <textarea v-model="codeDrafts[card.id].inputs" rows="2" maxlength="1000"></textarea>
-                        </label>
-                        <div class="study-buttons">
-                          <button class="study-secondary" type="button" @click="run(()=>reviseCode(card,false))" :disabled="busy || !codeIsEdited(card)">保存代码</button>
-                          <button class="study-primary" type="submit" :disabled="busy || !codeDrafts[card.id].code.trim()">模型推演</button>
-                        </div>
-                        <div v-if="card.analysis && !codeIsEdited(card)" class="study-feedback">
-                          <strong>{{{output:'预计输出',error:'预计错误',uncertain:'无法确定'}[card.analysis.status]}}</strong>
-                          <pre>{{card.analysis.result}}</pre>
-                          <p>{{card.analysis.explanation}}</p>
-                        </div>
-                      </form>
-                      <form v-else-if="card.kind==='practice'" class="study-fields" @submit.prevent="run(()=>answerCard(card))">
-                        <p v-if="card.reason" class="studio-muted">选题依据：{{card.reason}}</p>
-                        <p v-if="card.origin==='reinforcement'" class="studio-muted">本节巩固练习 · 不替代必做检查点</p>
-                        <p class="study-copy">{{card.exercise.stem}}</p>
-                        <label v-for="(option,index) in card.exercise.options || []" :key="index" class="study-option">
-                          <input type="radio" :name="'answer-'+card.id" v-model="cardAnswers[card.id]" :value="String(index)">{{option}}
-                        </label>
-                        <label v-if="!card.exercise.options">作答
-                          <textarea v-model="cardAnswers[card.id]" rows="3" maxlength="5000" placeholder="写下你的判断和理由"></textarea>
-                        </label>
-                        <button class="study-primary study-submit" type="submit" :disabled="busy || !cardAnswers[card.id].trim()">提交练习</button>
-                        <div v-if="card.feedback" class="study-feedback">
-                          <strong v-if="card.feedback.score!==null">得分 {{card.feedback.score}} / 100</strong>
-                          <strong v-if="card.feedback.assessment">{{{passed:'已通过',retry:'需要修改',unavailable:'评估暂不可用'}[card.feedback.assessment.status]}}</strong>
-                          <p>{{card.feedback.feedback}}</p>
-                          <p v-if="card.feedback.assessment?.next_step">下一步：{{card.feedback.assessment.next_step}}</p>
-                          <button v-if="card.feedback.citations.length" class="studio-link" @click="showSources(card.feedback.citations,0)" type="button">核对原文</button>
-                        </div>
-                      </form>
-                      <p v-else-if="card.kind==='note'" class="study-copy">{{card.content}}</p>
-                      <template v-else>
-                        <div class="study-copy" @click="onBodyClick($event,card)" v-html="formatText(card.content)"></div>
-                        <button v-if="card.citations.length" class="studio-link" @click="showSources(card.citations,0)">查看来源</button>
-                      </template>
-                      <card-dialogue :card-key="'stored:'+card.id" :label="card.kind==='code' ? '引用代码问助教' : '讨论这张卡片'"
-                        :turns="activeBlock ? turnsFor('stored:'+card.id) : messagesInScope.filter(turn=>turn.studio_card_id===card.id)"
-                        :frames="cardFrames" :busy="busy || cardSending || blockHelpLoading" :send="(q,f)=>sendStoredCard(card,q,f)"
-                        :on-sources="showSources"></card-dialogue>
-                    </article>
-                  </template>
-                    </template>
-                    <template v-else-if="slide.kind==='note'">
-                  <form class="study-card study-fields deck-card" data-card-kind="note" @submit.prevent="run(()=>createCard(cardForm))">
-                    <h3>学习笔记</h3>
-                    <label for="studio-card-input">记录想法、疑问或复盘</label>
-                    <textarea id="studio-card-input" ref="cardInput" v-model="cardForm.content" rows="4" maxlength="5000" required></textarea>
-                    <div class="study-buttons">
-                      <button class="study-secondary" type="button" @click="cancelNote" :disabled="busy">取消</button>
-                      <button class="study-primary" type="submit" :disabled="busy">保存笔记</button>
-                    </div>
-                  </form>
-                    </template>
-                  </section>
-                </div>
-                <section v-if="sourcesOpen && activeSources.length" ref="studioSources" tabindex="-1" role="dialog" aria-modal="true" class="study-card deck-source-overlay" data-card-kind="reading" aria-label="引用来源">
-                  <div class="studio-subhead"><h3>引用来源</h3><button class="studio-link" @click="sourcesOpen=false">关闭</button></div>
-                  <div v-for="(ref,i) in activeSources" :key="i" class="studio-source" :class="{'studio-source-active':i===sourceIndex}">
-                    <strong>[{{i+1}}] {{ref.section}}</strong>
-                    <p class="studio-muted">{{ref.document}} · 片段 {{ref.chunk}}</p>
-                    <p>{{ref.snippet}}</p>
-                  </div>
-                </section>
-              </div>
-              <nav class="deck-pagination" aria-label="学习卡片翻页">
-                <button type="button" class="study-secondary" @click="turnDialoguePage(-1)" :disabled="dialoguePageIndex===0">← 上一页</button>
-                <div class="deck-counter" role="status" aria-live="polite" aria-atomic="true">
-                  <strong>第 {{dialoguePageIndex+1}} / {{dialoguePages.length}} 张</strong>
-                  <span>{{dialoguePages[dialoguePageIndex]?.title}}</span>
-                </div>
-                <button type="button" class="study-secondary" @click="turnDialoguePage(1)" :disabled="dialoguePageIndex===dialoguePages.length-1">下一页 →</button>
-              </nav>
-              <div class="deck-actions">
-                <button class="studio-link" type="button" @click="startNote" :disabled="busy || cardSending">记录学习笔记</button>
-                <button class="studio-link" type="button" @click="run(()=>createCard({kind:'code'}))" :disabled="busy || cardSending">新建代码草稿</button>
-              </div>
-            </section>
-
-            <aside class="studio-panel studio-assistant" aria-labelledby="studio-assistant">
-              <header class="studio-panel-head">
-                <h2 id="studio-assistant">助教</h2>
-                <span v-if="activeBlock" class="studio-scope">{{activeBlock.title}}</span>
-              </header>
-              <div ref="blockHelpThread" class="studio-scroll studio-conversation studio-help-thread" role="log" aria-label="助教对话记录">
-                <template>
-                  <p v-if="blockHelpLoading" class="studio-muted">正在加载助教对话…</p>
-                  <div v-else-if="blockHelpError" class="studio-muted" role="alert">
-                    {{blockHelpError}}
-                    <button class="studio-link" @click="loadBlockHelp" :disabled="busy">重试加载</button>
-                  </div>
-                  <p v-else-if="!assistantTurns.length" class="studio-message studio-message-assistant">可以直接提问，也可以从卡片点击「引用给助教」，带上原文、题目或代码讨论。</p>
-                  <template v-for="turn in assistantTurns" :key="turn.id">
-                    <div class="studio-message studio-message-user">
-                      <button v-if="turn.quote" class="studio-help-quote studio-link" @click="showSources([turn.quote],0)">
-                        {{turn.quote.section}} · {{turn.quote.document}}
-                      </button>
-                      <details v-if="turn.code_quote" class="studio-source studio-help-quote">
-                        <summary>代码引用 · {{turn.code_quote.title}}</summary>
-                        <pre v-if="turn.code_quote.code" class="studio-reading-text">{{turn.code_quote.code}}</pre>
-                        <p v-if="turn.code_quote.input">输入：{{turn.code_quote.input}}</p>
-                        <p v-if="turn.code_quote.prediction">模型推演：{{turn.code_quote.prediction.result}}</p>
-                      </details>
-                      <details v-if="turn.card_quote && !turn.code_quote" class="studio-source studio-help-quote">
-                        <summary>引用卡片 · {{turn.card_quote.title || '学习卡片'}}</summary>
-                        <p>{{turn.card_quote.prompt || turn.card_quote.content || turn.card_quote.code}}</p>
-                      </details>
-                      <div>{{turn.question}}</div>
-                    </div>
-                    <div class="studio-message studio-message-assistant">
-                      <span class="studio-muted">{{turn.label || turn.type}}</span>
-                      <div @click="onBodyClick($event,turn)" v-html="formatText(turn.content)"></div>
-                      <p v-for="item in turn.related_observations || []" :key="item.concept_id" class="studio-muted">已更新「{{item.topic}}」的学习证据：{{item.feedback}}</p>
-                    </div>
-                  </template>
-                </template>
-              </div>
-              <form class="studio-help-composer" @submit.prevent="run(sendAssistant)">
-                <div v-if="assistantQuote" class="studio-source assistant-quote">
-                  <div class="studio-subhead"><strong>已引用 · {{assistantQuote.title}}</strong>
-                    <button class="studio-link" type="button" @click="cancelAssistantQuote" :disabled="cardSending">取消</button>
-                  </div>
-                  <p v-if="assistantQuote.document" class="studio-muted">{{assistantQuote.document}}</p>
-                  <details><summary>查看引用内容</summary><pre>{{assistantQuote.content}}</pre>
-                    <p v-if="assistantQuote.prediction">已有模型推演：{{assistantQuote.prediction}}</p>
-                  </details>
-                </div>
-                <label for="assistant-input" class="studio-muted">向助教提问</label>
-                <textarea id="assistant-input" ref="assistantInput" v-model="assistantDraft" rows="3" maxlength="2000"
-                  :readonly="cardSending" :placeholder="assistantQuote ? '围绕引用内容，写下你想核对的问题…' : activeBlock ? '围绕本节直接提问…' : '输入课程问题…'"
-                  @keydown.enter="if(!$event.shiftKey && !$event.isComposing){$event.preventDefault();if(!busy)run(sendAssistant)}"></textarea>
-                <button type="submit" class="studio-help-send" :disabled="busy || cardSending || blockHelpLoading || !assistantDraft.trim()">{{cardSending ? '正在回复…' : '发送给助教'}}</button>
-              </form>
-            </aside>
-          </section>
+          <guided-workspace v-if="page==='studio'" :key="cid" :course-id="cid" :course-name="courses.find(c=>c.id===cid)?.name" :api="api"
+            @documents="run(openDocsModal)" @project-title="workspaceTitle=$event" @profile="run(()=>goto('profile'))"></guided-workspace>
 
           <!-- ============ 目标与学习路径 ============ -->
           <section v-else-if="page==='path'" class="h-full overflow-y-auto px-4 py-6">
@@ -562,7 +179,7 @@
                     <dt class="text-[#6B7280]">目标</dt><dd>{{lesson.objective}}</dd>
                     <dt class="text-[#6B7280]">导入</dt><dd>{{lesson.hook}}</dd>
                     <dt class="text-[#6B7280]">活动与产出</dt><dd>{{lesson.activity}}</dd>
-                    <dt class="text-[#6B7280]">检查点</dt><dd>在学习工作台按个人画像出题。</dd>
+                    <dt class="text-[#6B7280]">检查点</dt><dd>在引导式对话中验证知识掌握程度。</dd>
                     <dt class="text-[#6B7280]">离课反思</dt><dd>{{lesson.exit_ticket}}</dd>
                     <dt class="text-[#6B7280]">知识点</dt><dd>{{lessonConcepts(lesson).map(node=>node.label).join('、')}}</dd>
                   </dl>
@@ -798,6 +415,8 @@
         </div>
       </div>
     </div>
+
+    <model-settings v-if="modelSettingsOpen" :api="api" @close="modelSettingsOpen=false"></model-settings>
 
     <!-- Toast 提示 -->
     <div v-if="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-[#111827] text-white text-xs font-medium shadow-lg fade-in">{{toast}}</div>

@@ -8,6 +8,7 @@ from zipfile import ZipFile
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import HTMLResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from .course_material import (
     course_material,
@@ -19,7 +20,7 @@ from .guided import (
     question_slot,
 )
 from .learning import objective
-from .model import completion
+from .model import completion, model_available, model_context, public_settings, reply_metrics
 from .section_practice import evaluate_practice, plan_practice, predict_code
 from .studio_agents import choose_dialogue
 from .reinforcement import create_reinforcement
@@ -67,13 +68,55 @@ def fail(status, msg):
 def digest(password, salt):
     return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
 
-def user(auth: HTTPAuthorizationCredentials | None = Depends(bearer)):
+def authenticated_settings(auth):
     if auth:
         with db() as c:
             row = c.execute("SELECT uid FROM tokens WHERE token=? AND expires>?", (hashlib.sha256(auth.credentials.encode()).hexdigest(), time.time())).fetchone()
         if row:
-            return row["uid"]
+            with db() as c:
+                saved = items(c, row["uid"], "model_settings", 0)
+            return row["uid"], saved[0] if saved else {}
     fail(401, "请登录")
+
+async def user(auth: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    uid, settings = await run_in_threadpool(authenticated_settings, auth)
+    with model_context(settings):
+        yield uid
+
+
+class ModelSettings(BaseModel):
+    provider: Literal["deepseek", "qwen"]
+    model: str = Field(min_length=1, max_length=100, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$")
+    api_key: str = Field(default="", max_length=512)
+
+
+@app.get("/api/model-settings")
+def read_model_settings(u=Depends(user)):
+    with db() as c:
+        saved = items(c, u, "model_settings", 0)
+        return ok(public_settings(saved[0] if saved else {}))
+
+
+@app.put("/api/model-settings")
+def change_model_settings(p: ModelSettings, u=Depends(user)):
+    key = p.api_key.strip()
+    if key and any(character.isspace() or not character.isascii() for character in key):
+        fail(422, "API Key 不能包含空白或非 ASCII 字符")
+    with db() as c:
+        c.execute("UPDATE users SET name=name WHERE id=?", (u,))
+        saved = items(c, u, "model_settings", 0)
+        settings = saved[0] if saved else {"keys": {}}
+        settings.update(provider=p.provider, model=p.model)
+        if key:
+            settings["keys"][p.provider] = key
+        visible = public_settings(settings)
+        if not next(item for item in visible["providers"] if item["id"] == p.provider)["configured"]:
+            fail(422, "请填写当前服务商的 API Key")
+        if saved:
+            update_body(c, u, settings["id"], settings)
+        else:
+            put(c, u, "model_settings", settings)
+        return ok(visible)
 
 class Credentials(BaseModel):
     username: str = Field(min_length=2, max_length=50)
@@ -152,7 +195,14 @@ def material_status(document):
 
 
 def learning_events(c, u, cid):
-    return [items(c, u, kind, cid) for kind in ("attempt", "message", "activity", "checkpoint_attempt")]
+    events = [items(c, u, kind, cid) for kind in ("attempt", "message", "activity", "checkpoint_attempt")]
+    # New project evidence also contributes to the existing course-wide portrait.
+    for row in items(c, u, "learning_evidence", cid):
+        events[2].append({"id": row["id"], "created": row["created"], "action": "guided_learning",
+            "observations": [{"concept_id": row["concept_id"], "score": row["score"],
+                "quote": row["quote"], "feedback": row["reason"], "next_step": "结合当前项目继续验证。",
+                "citations": row["citations"], "session_id": row["session_id"]}]})
+    return events
 
 
 def build_profile(c, u, cid):
@@ -184,7 +234,7 @@ def generate_material(cid, did, u):
         if status in {"ready", "generating"}:
             return status
         started = time.time()
-        available = bool(os.getenv("DEEPSEEK_API_KEY"))
+        available = model_available()
         document["material"] = {"status": "generating" if available else "unavailable", "started": started}
         update_body(c, u, did, document)
         if available:
@@ -224,10 +274,17 @@ def generate_material(cid, did, u):
 def index():
     static = ROOT / "static"
     page = (static / "vue-workspace.html").read_text(encoding="utf-8")
-    for asset in ("vue-app.js", "workbench.css"):
+    for asset in ("vue-app.js", "workbench.css", "guided-workspace.css", "model-ui.css"):
         version = hashlib.sha256((static / asset).read_bytes()
-                                 + ((static / "card-dialogue.js").read_bytes() if asset == "vue-app.js" else b"")).hexdigest()[:16]
+                                 + ((static / "card-dialogue.js").read_bytes()
+                                    + (static / "guided-workspace.js").read_bytes() if asset == "vue-app.js" else b"")).hexdigest()[:16]
         page = page.replace(f'"/assets/{asset}"', f'"/assets/{asset}?v={version}"')
+    # Version imported modules too; the entry module's query does not bust their cache.
+    imports = {"/assets/" + asset: "/assets/" + asset + "?v=" + hashlib.sha256(
+        (static / asset).read_bytes()).hexdigest()[:16]
+        for asset in ("guided-workspace.js", "card-dialogue.js", "model-ui.js")}
+    page = page.replace('<script type="module"', '<script type="importmap">' + json.dumps(
+        {"imports": imports}) + '</script>\n<script type="module"')
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 @app.get("/api/health")
@@ -524,16 +581,16 @@ def retrieve(c,u,cid,q):
     return [{k:v for k,v in pool[i].items() if k!="vector"} for i in top if scores[i]>0]
 
 def generate(instruction, context):
-    if not os.getenv("DEEPSEEK_API_KEY"):
+    if not model_available():
         return None
     try:
         return "".join(completion(instruction,context))
     except Exception:
-        fail(502,"DeepSeek 暂不可用，请检查模型配置与网络")
+        fail(502,"模型暂不可用，请检查 API Key、模型名称与网络")
 
 
 def agent_model():
-    return completion if os.getenv("DEEPSEEK_API_KEY") else None
+    return completion if model_available() else None
 
 class Session(Input):
     course_id:int
@@ -1074,7 +1131,7 @@ def block_help(cid: int, block_id: str, p: BlockHelp, u=Depends(user)):
     reply = run["data"]["response"]
     if mode == "open":
         reply = "课外拓展（未由课程资料核验）\n" + reply
-    turn = {"label": label, "question": question, "content": reply, "citations": refs if mode != "open" else [],
+    turn = {"label": label, "question": question, "content": reply, "metrics": reply_metrics(), "citations": refs if mode != "open" else [],
             "card": p.card, "mode": mode, "role": role, "routing": routing,
             "card_quote": card_details if p.card and p.card != "reading" else None,
             "learning_evidence": bool(evaluation["data"]["observations"]),
@@ -1273,6 +1330,7 @@ def dialogue(result, request):
 
 def persist(cid,sid,u,result,text):
     result["content"]=text
+    result["metrics"] = reply_metrics()
     with db() as c:
         lock_course(c, u, cid)
         get(c,u,"session",sid)
@@ -1754,6 +1812,9 @@ def replan(gid: int, u=Depends(user)):
         "simulation": simulation_summary(data), "agent_trace": run["trace"],
     })
 
+
+from .guided_api import install_guided_api
+install_guided_api(app, globals())
 
 if __name__=="__main__":
     import uvicorn
