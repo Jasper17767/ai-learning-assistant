@@ -108,6 +108,26 @@ def test_provider_payloads_and_multiple_call_usage(monkeypatch):
     assert model.reply_metrics() is None
 
 
+def test_tool_calls_use_account_model_and_report_actual_usage(monkeypatch):
+    requests = []
+    def respond(request, **options):
+        requests.append(request)
+        return io.BytesIO(json.dumps({"choices": [{"finish_reason": "tool_calls", "message": {"role": "assistant",
+            "content": "", "tool_calls": [{"id": "call1", "type": "function",
+                "function": {"name": "search_web", "arguments": '{"query":"pytorch tutorial"}'}}]}}],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 8, "total_tokens": 28}}).encode())
+    monkeypatch.setattr(model, "urlopen", respond)
+    with model.model_context({"provider": "deepseek", "model": "deepseek-flash", "keys": {"deepseek": "private-test-key"}}):
+        result = model.tool_completion([{"role": "user", "content": "寻找教学资料"}], [{"type": "function", "function": {"name": "search_web"}}])
+        assert result["tool_calls"][0]["function"]["name"] == "search_web"
+        metrics = model.reply_metrics()
+        assert metrics["total_tokens"] == 28 and metrics["model_calls"] == 1
+        assert "private-test-key" not in json.dumps(metrics)
+    payload = json.loads(requests[0].data)
+    assert payload["model"] == "deepseek-flash" and payload["parallel_tool_calls"] is False
+    assert payload["thinking"] == {"type": "disabled"}
+
+
 def test_stream_usage_chunk_without_choices_is_counted(monkeypatch):
     chunks = [
         {"choices": [{"delta": {"reasoning_content": "内部推理"}}]},

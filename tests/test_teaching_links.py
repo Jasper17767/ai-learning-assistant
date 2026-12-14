@@ -20,7 +20,7 @@ def test_related_instruction_and_verified_transfer_evidence(tmp_path, monkeypatc
     def model(instruction, context, **kwargs):
         if "课程知识提取" in instruction:
             result = {"concepts": concepts, "relations": [
-                {"source": "a", "target": "c", "type": "prerequisite"},
+                {"source": "a", "target": "c", "type": "prerequisite", "reason": "合并有序列表需要比较队首", "sources": [1, 3]},
                 {"source": "b", "target": "c", "type": "related"},
             ]}
         elif "教案设计" in instruction:

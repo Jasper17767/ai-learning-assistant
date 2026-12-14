@@ -2,6 +2,7 @@ import {createApp} from './vue.runtime.js';
 import {CardDialogue} from './card-dialogue.js';
 import {GuidedWorkspace} from './guided-workspace.js';
 import {ModelSettings} from './model-ui.js';
+import {KnowledgeGraph} from './knowledge-graph.js';
 
 const graphStatuses = {
   pending: '待生成', generating: '正在生成', ready: '已生成课程图谱',
@@ -9,14 +10,14 @@ const graphStatuses = {
 };
 
 createApp({
-  components: {CardDialogue, GuidedWorkspace, ModelSettings},
+  components: {CardDialogue, GuidedWorkspace, KnowledgeGraph, ModelSettings},
   data: () => ({
     token: sessionStorage.getItem('learningToken'),
     modelSettingsOpen: false,
     username: '', password: '',
     courses: [], cid: 0, sid: 0, sessions: [], docs: [], messages: [], goals: [], profile: null, blocks: [],
     workspaceTitle: '',
-    profileTab: 'course', selectedProfileNode: '',
+    learningConcept: '',
     activeBlockId: '', checkpointDrafts: {}, checkpointReflection: '',
     dialoguePageKey: 'reading', deckSessionVersion: 0, noteReturnPage: null,
     practiceDraft: {code: '', inputs: ''}, practicePlanRequest: 0, practicePlanLoading: false, practicePlanError: '',
@@ -28,7 +29,8 @@ createApp({
     guidanceRequest: 0, guidanceLoading: false, guidanceError: '',
     cardSending: false,
     blockHelpLoading: false, blockHelpError: '', blockHelpRequest: 0,
-    material: null, selectedConcept: '', generatingMaterial: false,
+    material: null, generatingMaterial: false,
+    researchGoal: '', researchJob: null, researchPoll: null, researchElapsed: 0,
     page: 'studio', error: '', busy: false,
     studioPanel: 'dialogue', studioPanels: {index: '索引', dialogue: '对话', assistant: '助教'},
     topic: '',
@@ -123,68 +125,6 @@ createApp({
       return {passed: questions.filter(question => question.last_attempt?.assessment?.status === 'passed').length + Number(this.practicePassed),
         total: questions.length + Number(Boolean(this.activeBlock?.practice))};
     },
-    activeConcept() {
-      const nodes = this.material?.knowledge.nodes || [];
-      return nodes.find(node => node.id === this.selectedConcept) || nodes[0];
-    },
-    profileTopics() {
-      return this.profile?.nodes?.filter(node => node.type === 'topic') || [];
-    },
-    activeProfileNode() {
-      return this.profileTopics.find(node => node.id === this.selectedProfileNode) || this.profileTopics[0];
-    },
-    profileGraphDrawing() {
-      const nodes = this.profileTopics.map((node, index) => ({
-        ...node, x: 220 + (index % 3) * 210, y: 20 + Math.floor(index / 3) * 88,
-      }));
-      const height = Math.max(120, ...nodes.map(node => node.y + 70));
-      nodes.unshift({id: 0, label: '学习者', type: 'learner', x: 20, y: Math.round(height / 2) - 26});
-      const byId = new Map(nodes.map(node => [node.id, node]));
-      const edges = (this.profile?.edges || []).filter(edge => ['practice', 'prerequisite', 'part_of', 'related'].includes(edge.type))
-        .map(edge => ({...edge, a: byId.get(edge.from), b: byId.get(edge.to)}))
-        .filter(edge => edge.a && edge.b);
-      return {nodes, edges, width: Math.max(650, ...nodes.map(node => node.x + 190)),
-        height};
-    },
-    graphDrawing() {
-      const knowledge = this.material?.knowledge || {nodes: [], edges: []};
-      const levels = new Map(knowledge.nodes.map(node => [node.id, 0]));
-      const dependencies = knowledge.edges.filter(edge => edge.type === 'prerequisite');
-      for (let i = 0; i < knowledge.nodes.length; i++) {
-        let changed = false;
-        for (const edge of dependencies) {
-          const next = levels.get(edge.from) + 1;
-          if (next > levels.get(edge.to)) { levels.set(edge.to, next); changed = true; }
-        }
-        if (!changed) break;
-      }
-      const rows = new Map();
-      const nodes = knowledge.nodes.map(node => {
-        const level = levels.get(node.id);
-        const row = rows.get(level) || 0;
-        rows.set(level, row + 1);
-        return {...node, x: 20 + level * 196, y: 20 + row * 66};
-      });
-      const byId = new Map(nodes.map(node => [node.id, node]));
-      return {
-        nodes,
-        edges: dependencies.map(edge => ({...edge, a: byId.get(edge.from), b: byId.get(edge.to)})),
-        width: Math.max(580, ...nodes.map(node => node.x + 180)),
-        height: Math.max(100, ...nodes.map(node => node.y + 60)),
-      };
-    },
-    conceptLinks() {
-      if (!this.activeConcept) return [];
-      const id = this.activeConcept.id;
-      return this.material.knowledge.edges.flatMap(edge => {
-        if (edge.from !== id && edge.to !== id) return [];
-        const target = this.material.knowledge.nodes.find(node => node.id === (edge.from === id ? edge.to : edge.from));
-        const label = edge.type === 'prerequisite'
-          ? (edge.to === id ? '先修知识' : '后续知识')
-          : edge.type === 'part_of' ? (edge.to === id ? '子概念' : '上位概念') : '相关知识';
-        return target ? [{ target, label }] : [];
-      });
-    },
     activeSources() {
       if (this.sourceItems) return this.sourceItems;
       if (this.page === 'studio') {
@@ -210,19 +150,6 @@ createApp({
     turnDialoguePage(offset) {
       const index = this.dialoguePageIndex + offset;
       if (index >= 0 && index < this.dialoguePages.length) this.goToDialoguePage(this.dialoguePages[index].key);
-    },
-    selectProfileNode(node) {
-      if (node.type === 'topic') this.selectedProfileNode = node.id;
-    },
-    profileEdgePath({a, b}) {
-      if (a.x === b.x) {
-        const start = a.y < b.y ? a.y + 52 : a.y;
-        const end = a.y < b.y ? b.y : b.y + 52;
-        return 'M'+(a.x+86)+','+start+' L'+(b.x+86)+','+end;
-      }
-      const direction = a.x < b.x ? 1 : -1;
-      const x1 = a.x + (direction > 0 ? 172 : 0), x2 = b.x + (direction > 0 ? 0 : 172);
-      return 'M'+x1+','+(a.y+26)+' C'+(x1+26*direction)+','+(a.y+26)+' '+(x2-26*direction)+','+(b.y+26)+' '+x2+','+(b.y+26);
     },
     navBtnClass(id) {
       return id === this.page
@@ -344,13 +271,14 @@ createApp({
       await this.refresh();
     },
     logout() {
+      clearInterval(this.researchPoll); this.researchPoll = null; this.researchJob = null;
       sessionStorage.removeItem('learningToken');
       this.token = null;
       this.modelSettingsOpen = false;
       this.sourceItems = null; this.sourcesOpen = false; this.navOpen = false;
       this.cid = 0; this.sid = 0;
       this.courses = []; this.sessions = []; this.docs = []; this.messages = []; this.goals = []; this.profile = null; this.blocks = [];
-      this.material = null; this.selectedConcept = '';
+      this.material = null; this.learningConcept = '';
       this.output = null;
       this.setCards([]);
       this.selectBlock('');
@@ -362,11 +290,13 @@ createApp({
       await this.course(this.cid || this.courses[0]?.id || 0);
     },
     async course(id) {
+      clearInterval(this.researchPoll); this.researchPoll = null; this.researchJob = null;
+      this.researchGoal = ''; this.researchElapsed = 0;
       this.cid = id; this.workspaceTitle = '';
       this.navOpen = false;
       this.sid = 0; this.output = null; this.messages = []; this.docs = [];
       this.setCards([]);
-      this.material = null; this.selectedConcept = ''; this.profile = null; this.goals = []; this.blocks = [];
+      this.material = null; this.learningConcept = ''; this.profile = null; this.goals = []; this.blocks = [];
       this.selectBlock('');
       this.sessions = [];
       if (id) {
@@ -379,6 +309,7 @@ createApp({
       await this.open(this.page);
     },
     async open(p) {
+      if (p !== 'studio') this.learningConcept = '';
       this.sourceItems = null; this.sourceIndex = -1; this.sourcesOpen = false;
       this.page = p; this.output = null;
       if (!this.cid) return;
@@ -392,7 +323,6 @@ createApp({
         [this.profile, this.material] = await Promise.all([
           this.api('/graphs/profile/' + this.cid), this.api(base + '/material'),
         ]);
-        this.selectedProfileNode = this.profileTopics[0]?.id || '';
       }
     },
     async goto(p) {
@@ -408,7 +338,7 @@ createApp({
         this.cid = r.id;
         await this.refresh();
         await this.openDocsModal();
-        this.showToast('课程已创建，可导入资料');
+        this.showToast('课程已创建，请填写学习目标自动搜集资料');
       } else {
         this.sessions.push({ id: r.id, title: content.trim().slice(0, 80) });
         await this.chooseSession(r.id);
@@ -418,6 +348,47 @@ createApp({
       if (!this.cid) return;
       const docs = await this.api('/courses/' + this.cid + '/documents');
       this.docs = docs.map(doc => ({...doc, statusLabel: graphStatuses[doc.graph_status] || graphStatuses.pending}));
+    },
+    async startResearch() {
+      const goal = this.researchGoal.trim();
+      if (goal.length < 8) throw Error('请具体描述学习目标，至少8个字符');
+      const courseId = this.cid;
+      this.researchJob = await this.api('/courses/' + courseId + '/research', 'POST', {goal});
+      this.watchResearch(courseId, this.researchJob.id);
+    },
+    watchResearch(courseId, jobId) {
+      clearInterval(this.researchPoll);
+      let polling = false;
+      this.researchPoll = setInterval(async () => {
+        if (polling || this.cid !== courseId) return;
+        polling = true;
+        try {
+          const job = await this.api('/courses/' + courseId + '/research/' + jobId);
+          if (this.cid !== courseId) return;
+          this.researchJob = job;
+          this.researchElapsed = job.elapsed_seconds;
+          if (['ready', 'failed', 'interrupted'].includes(job.status)) {
+            clearInterval(this.researchPoll); this.researchPoll = null;
+            await this.loadDocs();
+            if (job.status === 'ready') {
+              if (['path', 'profile', 'studio'].includes(this.page)) await this.open(this.page);
+              this.showToast('联网课程已通过验收，可查看图谱并开始学习');
+            }
+          }
+        } catch (error) {
+          this.docsError = error.message;
+          clearInterval(this.researchPoll); this.researchPoll = null;
+        } finally { polling = false; }
+      }, 2000);
+    },
+    async restoreResearch() {
+      if (!this.cid) return;
+      const courseId = this.cid;
+      const jobs = await this.api('/courses/' + courseId + '/research');
+      if (this.cid !== courseId || !jobs.length) return;
+      this.researchJob = jobs.at(-1);
+      this.researchGoal = this.researchJob.goal;
+      if (!['ready', 'failed', 'interrupted'].includes(this.researchJob.status)) this.watchResearch(courseId, this.researchJob.id);
     },
     async loadBlocks() {
       this.blocks = await this.api('/courses/' + this.cid + '/blocks');
@@ -633,13 +604,12 @@ createApp({
     async openDocsModal() {
       this.navOpen = false;
       this.sourcesOpen = false;
-      this.profileTab = 'course';
       this.docsOpen = true;
       if (!this.cid) return;
       this.docsError = '';
       this.docsLoading = true;
       try {
-        await this.loadDocs();
+        await Promise.all([this.loadDocs(), this.restoreResearch()]);
       } catch (error) {
         if (!this.token) throw error;
         this.docsError = error.message;
@@ -649,7 +619,6 @@ createApp({
     },
     async viewDocumentGraph() {
       this.docsOpen = false;
-      this.profileTab = 'course';
       await this.goto('profile');
     },
     async upload(e) {
@@ -671,10 +640,7 @@ createApp({
         this.generatingMaterial = false;
       }
     },
-    conceptSources(concept) {
-      const keys = new Set(concept.sources.map(ref => ref.document_id + ':' + ref.chunk));
-      return this.material.sources.filter(ref => keys.has(ref.document_id + ':' + ref.chunk));
-    },
+    async refreshGraph() { await this.loadDocs(); await this.open('profile'); },
     lessonConcepts(lesson) {
       const ids = new Set(this.material.plan.edges.filter(edge => edge.type === 'teaches' && edge.from === lesson.id).map(edge => edge.to));
       return this.material.knowledge.nodes.filter(node => ids.has(node.id));
@@ -800,20 +766,11 @@ createApp({
       this.output = await this.api('/goals/' + g.id + '/nodes/' + n.id + '/content', 'POST', {});
       this.output.goal_id = g.id;
     },
-    async goalBlock(node) {
-      await this.goto('studio');
-      const matches = this.blocks.filter(block => block.concept_ids?.includes(node.concept_id));
-      const target = matches.find(block => block.status !== 'done') || matches[0];
-      if (target?.status === 'locked') {
-        this.showToast('该技能的单元待解锁，已定位到当前学习单元');
-      } else if (target) {
-        this.selectBlock(target.id);
-      } else {
-        this.showToast('暂无关联教案，已定位到课程学习工作台');
-      }
-    },
+    async learnConcept(id) { this.learningConcept = id; await this.goto('studio'); },
+    async goalBlock(node) { await this.learnConcept(node.concept_id); },
   },
   mounted() {
     if (this.token) this.run(() => this.refresh());
   },
+  beforeUnmount() { clearInterval(this.researchPoll); },
 }).mount('#app');

@@ -94,9 +94,11 @@ def make_sections(material, documents):
             "objective": lesson["objective"], "concept_ids": concepts,
             "programming": programming, "weights": weights, "sources": sources,
             "rubric_version": 1, "checkpoint": lesson.get("checkpoint", "")})
-    # Sequence is intentionally conservative and follows the validated plan.
-    for i, section in enumerate(sections):
-        section["prerequisites"] = [sections[i - 1]["id"]] if i else []
+    section_ids = {section["id"] for section in sections}
+    explicit = [edge for edge in material["plan"]["edges"] if edge["type"] == "prerequisite"]
+    for section in sections:
+        section["prerequisites"] = list(dict.fromkeys(edge["from"] for edge in explicit
+            if edge["to"] == section["id"] and edge["from"] in section_ids))
     return sections
 
 

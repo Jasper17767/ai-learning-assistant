@@ -15,8 +15,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .course_material import (
     Design, Knowledge, build_knowledge, build_teaching_plan, match_concepts, prerequisite_order,
+    source_batches,
 )
 from .learning import graph as profile_graph
+from .knowledge_quality import refine_knowledge
 
 
 class Board(TypedDict, total=False):
@@ -83,9 +85,11 @@ class DialogueAssessment(Output):
     feedback: str = Field(min_length=1, max_length=400)
     next_step: str = Field(min_length=1, max_length=240)
 
+    evidence_kind: Literal["explanation", "application", "transfer", "misconception"] = "explanation"
+
 
 class DialogueEvidence(Output):
-    observations: list[DialogueAssessment] = Field(max_length=3)
+    observations: list[DialogueAssessment] = Field(max_length=6)
 
 
 class ConfirmedEvidence(Output):
@@ -145,6 +149,23 @@ def learner_profiler(board):
 
 def assess_learning(board):
     data = board["data"]
+    candidates = data.get("candidates", [])
+    if "checkpoint" in data or len(candidates) <= 6:
+        return _assess_learning_batch(board)
+    observations, targets, trace = [], [], []
+    for start in range(0, len(candidates), 6):
+        part = _assess_learning_batch({**board, "trace": [], "data": {**data, "candidates": candidates[start:start+6]}})
+        observations.extend(part["data"].get("observations", []))
+        targets.extend(part["data"].get("target_assessments", []))
+        trace.extend(part["trace"])
+    unavailable = any(t["status"] == "unavailable" for t in targets)
+    return {**board, "trace": board["trace"] + trace, "data": {**data,
+        "observations": observations, "target_assessments": targets,
+        "assessment_status": "unavailable" if unavailable else "assessed" if observations else "no_evidence"}}
+
+
+def _assess_learning_batch(board):
+    data = board["data"]
     if "checkpoint" in data:
         target = data["checkpoint"]
         specific = bool(data.get("rubric"))
@@ -176,23 +197,76 @@ def assess_learning(board):
     candidates = data.get("candidates", [])
     if not candidates or not data["answer"].strip():
         return update(board, "dialogue_assessor", "no_evidence", observations=[])
-    output, status = ask(
-        board, "你是学习画像评估 Agent。只看学生本轮表达了什么，前文只是语境。"
+    question_only = (re.search(r"(?:我还?不(?:太)?理解|请.{0,8}(?:提示|解释|帮助)|如何|怎么|为什么|是什么|什么关系)", data["answer"])
+                     and not re.search(r"我认为|因为|所以|表示|定义为|等于|应当|应该|必须|不需要|[=＝]", data["answer"]))
+    if question_only:
+        return update(board, "dialogue_assessor", "no_evidence", observations=[], assessment_status="no_evidence",
+                      target_assessments=[{"concept_id":c["id"],"status":"insufficient_evidence"} for c in candidates])
+    instruction = ("你是学习画像评估 Agent。只看学生本轮表达了什么，前文只是语境。"
         "只有学生给出明确的概念判断、推理或应用时，才评估对应知识点，答错也可以记录。"
+        "明确错误的因果解释请记录misconception和低分，不因答错返回空列表。"
         "纯提问、求助、打招呼和自报掌握一律返回空列表。不要用助教回答给学生加分。"
-        "每项给出候选编号、0 到 100 分、学生本轮原文短引、中文能力判断和下一步建议。",
-        {"student": data["answer"], "context": data.get("context", ""),
+        "每项给出候选编号、0到100分、学生本轮连续原文短引、中文能力判断、证据类型"
+        "（explanation/application/transfer/misconception）和下一步建议。新公式或新条件的计算归transfer。最多6项，保持简洁完整。")
+    context = {"student": data["answer"], "context": data.get("context", ""),
          "candidates": [{"index": i, "topic": item["label"], "summary": item["summary"],
                          "sources": source_payload(item["refs"]),
                          **({"relationship": item["relationship"]} if "relationship" in item else {})}
-                        for i, item in enumerate(candidates, 1)]},
-        DialogueEvidence,
-    )
+                        for i, item in enumerate(candidates, 1)]}
+    output, status = ask(board, instruction, context, DialogueEvidence, max_tokens=3500)
+    if output is None and board.get("model"):
+        output, status = ask(board, instruction, {**context, "validation_feedback":
+            "上次没有有效JSON。candidate为给定整数，quote为学生本轮连续原话，不要输出schema外字段。"},
+            DialogueEvidence, max_tokens=3500)
+    proposed = {item.candidate for item in output.observations} if output else set()
+    if output is not None:
+        # A separate pass must check the student's claims; aggregation cannot repair a false score.
+        review_instruction = (
+            "你是独立复核的学习画像评估 Agent。首次评分仅为待审候选，不能照抄接受。"
+            "忽略候选的高分暗示，逐项重新检查学生的定义、因果、符号和数值计算。"
+            "特别注意梯度下降是w_new=w-lr*gradient；不要将沿梯度同向相加误判为下降。"
+            "检查量纲、正负号、训练/评估条件和反例。计算得到正确数字不代表使用了正确公式。"
+            "明确错误输出misconception与低于50分，并具体指出错误；不能因表达流畅给高分。"
+            "若原话包含可验证的新条件、数值或公式推导，完整审查推导并引用相关原文，不只摘末尾结论；"
+            "正确的新情境计算标transfer，非应用定义复述标explanation。"
+            "若本轮同一知识点同时有数值推导和边界总结，必须审查整个推导，quote引用覆盖条件及计算的连续原文，"
+            "不得只摘末句总结而漏评前面的数值应用。数值推导确有证据才标transfer。"
+            "当g<0时，沿w正方向局部损失下降，w-lr*g增大w；不要把这个方向关系说反。"
+            "反馈只讨论student本轮实际文字，不把context中的旧误解写成本轮表达。"
+            "逐个检查给定候选，补查初评遗漏的本轮明确判断或误解，但不凭前文或助教回答增补。"
+            "SGD只能按随机梯度更新解释或应用评价，zero_grad清零是框架动作，不能单独证明SGD理解。"
+            "quote必须是本轮连续原话，"
+            "本次只评一个候选，返回0或1项，candidate必须为1；无法确定的项省略。")
+        reviewed, unavailable_targets = [], set()
+        # Isolate targets so a fluent final sentence about one target cannot
+        # eclipse earlier reasoning, or a misconception in another topic.
+        for i, candidate in enumerate(context["candidates"], 1):
+            original_candidate = candidates[i-1]
+            if not match_concepts([original_candidate], data["answer"]) and not original_candidate.get("allow_implicit") and not original_candidate.get("relationship"):
+                continue
+            target_context = {"student": data["answer"], "candidates": [{**candidate, "index": 1}]}
+            reviewed_output, review_status = ask(board, review_instruction, target_context,
+                                                  DialogueEvidence, max_tokens=1500)
+            if reviewed_output is None:
+                unavailable_targets.add(candidates[i-1]["id"])
+                continue
+            for item in reviewed_output.observations[:1]:
+                if item.candidate == 1 and item.quote in data["answer"]:
+                    reviewed.append(item.model_copy(update={"candidate": i}))
+                else:
+                    unavailable_targets.add(candidates[i-1]["id"])
+        output = DialogueEvidence(observations=reviewed)
+    else:
+        unavailable_targets = set()
     observations = {}
     for item in output.observations if output else []:
         if not 1 <= item.candidate <= len(candidates) or item.quote not in data["answer"]:
             continue
         candidate = candidates[item.candidate - 1]
+        if not match_concepts([candidate], data["answer"]) and not candidate.get("allow_implicit") and not candidate.get("relationship"):
+            # Retrieval context alone cannot turn an unrelated claim into
+            # evidence about this concept, even if the model proposes a score.
+            continue
         if candidate.get("relationship"):
             verified, _ = ask(
                 board, "你是跨知识点证据复核 Agent。确认学生原话是否明确表达了这个知识点的判断、误解或应用，"
@@ -209,7 +283,10 @@ def assess_learning(board):
             "topic": candidate["label"], "citations": candidate["refs"],
             **({"relationship": candidate["relationship"]} if "relationship" in candidate else {}),
         }
-    return update(board, "dialogue_assessor", status, observations=list(observations.values()))
+    return update(board, "dialogue_assessor", status, observations=list(observations.values()),
+                  target_assessments=[{"concept_id":c["id"], "status":"assessed" if c["id"] in observations else
+                                      "unavailable" if output is None or c["id"] in unavailable_targets else "insufficient_evidence"} for c in candidates],
+                  assessment_status="unavailable" if output is None or unavailable_targets else "assessed" if observations else "no_evidence")
 
 
 def skill_identifier(board):
@@ -573,25 +650,106 @@ def simulate_content(board):
 
 def extract_knowledge(board):
     data = board["data"]
-    model, _ = ask(board, "你是课程知识提取智能体。用原文提取最多 12 个知识点和关系。"
+    batches = source_batches(data["sources"])
+    if len(batches) <= 1:
+        result = _extract_knowledge_batch(board)
+    else:
+        concepts, relations, trace = [], [], []
+        for batch_index, sources in enumerate(batches):
+            part = _extract_knowledge_batch({**board, "trace": [], "data": {**data, "sources": sources}})
+            trace.extend(part["trace"])
+            if "extracted" not in part["data"]:
+                return {**board, "trace": board["trace"] + trace}
+            extracted = part["data"]["extracted"]
+            remap = {c["id"]:f"batch{batch_index}_{i}" for i,c in enumerate(extracted["concepts"])}
+            concepts.extend({**c,"id":remap[c["id"]]} for c in extracted["concepts"])
+            relations.extend({**e,"source":remap[e["source"]],"target":remap[e["target"]]} for e in extracted["relations"])
+        try:
+            merged, quality = refine_knowledge(Knowledge(concepts=concepts, relations=relations), data["sources"])
+            nodes, edges = build_knowledge(merged, data["document_id"], data["sources"])
+        except (ValueError, KeyError) as exc:
+            return update(board,"knowledge_extractor","failed",details={"reason":str(exc)})
+        result = {**board,"trace":board["trace"]+trace,"data":{**data,"extracted":merged.model_dump(),
+            "concepts":nodes,"knowledge_edges":edges,"knowledge_quality":quality}}
+    if "knowledge_quality" in result["data"]:
+        quality = result["data"]["knowledge_quality"]
+        quality["processing"] = {"batches":len(batches),"processed_source_ids":[s["id"] for s in data["sources"]],
+            "omitted_source_ids":[],"input_characters":sum(len(s["text"]) for s in data["sources"])}
+    return result
+
+
+def _extract_knowledge_batch(board):
+    data = board["data"]
+    model, _ = ask(board, "你是课程知识提取智能体。用原文提取最多 24 个核心知识点和最多 48 条关系，不要按项目步骤画图。"
+                   "摘要不超过80字，关系解释不超过60字，只保留直接依赖，避免传递闭包。"
+                   "先做概念清单再连边：kind=concept 表示可独立考查的原子概念，overview 为上位概念，"
+                   "task/implementation 为实验任务或代码步骤，不放进知识层。统一粒度，合并同义词与‘定义’等重复节点。"
+                   "API、属性和函数调用如 requires_grad、grad_fn、loss.backward()、optimizer.step() 只作为概念的实现示例，不能成为独立知识节点；训练循环与测试循环属于活动。"
+                   "CNN 训练资料需要检查损失函数、梯度、反向传播等基础；原文没有则不要伪造出处。"
+                   "每条 prerequisite 必须给出 reason 解释为什么理解后者必须先理解前者，以及 sources 原文编号。"
+                   "禁止把代码执行顺序、目录顺序、实验完成顺序当作认知先修关系；准确率不先修于卷积。"
                    "只从有定义、原理、例子、步骤或数据的正文提取知识点；封面、目录、课程目标、前言和资料属性不是证据。"
-                   "sources 填片段编号。关系类型为 prerequisite（先修→后续）、contains（整体→部分）"
+                   "sources 填片段编号。关系类型为 prerequisite（强先修→后续）、contains（整体→部分）、is_a（类型/特化→一般概念）"
                    "或 related（相关），先修关系不能成环。知识点以简洁名称标识",
-                   {"course": data["course"], "sources": data["sources"]}, Knowledge, max_tokens=3100)
+                   {"course": data["course"], "sources": data["sources"]}, Knowledge, max_tokens=12000)
     if model is not None:
         try:
+            original = model
+            try:
+                model, quality = refine_knowledge(model, data["sources"])
+                build_knowledge(model, data["document_id"], data["sources"])
+            except ValueError as exc:
+                if "循环" not in str(exc):
+                    raise
+                model = original
+                quality = {"corrections": ["候选依赖存在环，交由独立审查修复"]}
+            reviewed, _ = ask(board, "你是课程知识提取的独立审查员。逐一对照原文审查候选图谱，输出修订后的完整图谱。"
+                "必须检查遗漏、同义重复、粒度、证据和先修方向。不要把实验任务、代码文件、模型测试步骤当知识概念。"
+                "删除 API 调用、属性和执行步骤节点；requires_grad、grad_fn、loss.backward()、zero_grad()、训练循环不独立建节点，应附到概念示例。"
+                "尤其检查梯度、损失函数、反向传播、梯度下降的方向，不能把训练代码的执行顺序或计算依赖误作先修，必须消除所有环。"
+                "上位概念用 kind=overview，通过 contains 连接组成概念；is_a 从特化指向一般类型，例如交叉熵是一种损失。不能把弱关联当强先修。每个关系给 reason 和 sources。"
+                "只输出原文支持的核心概念，最多32个概念与64条直接关系，摘要和解释保持简短。资料缺少的基础不能虚构出处。保留正确的原始 id。",
+                {"course": data["course"], "sources": data["sources"], "candidate": model.model_dump(),
+                 "validation_feedback": quality["corrections"]},
+                Knowledge, max_tokens=14000)
+            if reviewed is None:
+                raise ValueError("知识图谱独立审查未完成")
+            try:
+                reviewed, reviewed_quality = refine_knowledge(reviewed, data["sources"])
+            except ValueError as exc:
+                if "循环" not in str(exc):
+                    raise
+                repaired, _ = ask(board,
+                    "你是知识图谱独立审查修复员。上次审查图谱未通过关系校验，必须修复后重新完整输出。"
+                    "先修、组成、特化各自不能形成环；分别检查这些关系，不将不同类型的反向边合并为同一类。"
+                    "contains方向为整体到部件，is_a为具体类型到一般概念，prerequisite为先修到后续。"
+                    "删除没有语义根据的关系，禁止以随机删边掩盖真实依赖；每条边都要有原文编号和理由。"
+                    "保留正确概念与id，只返回原文支持的完整图谱。",
+                    {"course":data["course"],"sources":data["sources"],"candidate":reviewed.model_dump(),
+                     "validation_error":str(exc)}, Knowledge, max_tokens=14000)
+                if repaired is None:
+                    raise ValueError("知识图谱关系审查修复未完成")
+                reviewed, reviewed_quality = refine_knowledge(repaired, data["sources"])
+                reviewed_quality["corrections"].append("独立审查后关系环路经一次语义修复并重新校验")
+            reviewed_quality["corrections"] = list(dict.fromkeys(quality["corrections"] + reviewed_quality["corrections"]))
+            model, quality = reviewed, reviewed_quality
             concepts, edges = build_knowledge(model, data["document_id"], data["sources"])
-        except (ValueError, KeyError):
-            pass
+        except (ValueError, KeyError) as exc:
+            return update(board, "knowledge_extractor", "failed", details={"reason": str(exc)})
         else:
             return update(board, "knowledge_extractor", "model", extracted=model.model_dump(),
-                          concepts=concepts, knowledge_edges=edges)
+                          concepts=concepts, knowledge_edges=edges, knowledge_quality=quality)
     return update(board, "knowledge_extractor", "failed")
 
 
 def design_lessons(board):
     data = board["data"]
-    model, _ = ask(board, "你是教案设计智能体。根据已验证知识图谱与原文设计最多 6 节小课。"
+    if data.get("knowledge_quality", {}).get("status") in {"needs_material", "needs_review"}:
+        return update(board, "lesson_designer", "blocked", material={
+            "knowledge":{"nodes":list(data["concepts"].values()),"edges":data["knowledge_edges"],"quality":data["knowledge_quality"]},
+            "plan":{"nodes":[],"edges":[]},"advice":[]})
+    model, _ = ask(board, "你是教案设计智能体。根据已验证知识图谱与原文设计小课，每课聚焦一个原子概念，最多 64 课。"
+                   "严格遵守先修顺序，整体概览和组成关系不强制作为学习先修；实验任务只放在 activity 中。"
                    "每节课要能从原文解释一个知识点、分析示例或执行步骤；不要把封面、目录、导读和学习目标设为课。"
                    "每个知识点至少出现于一课，concepts 和 advice.concept 使用图谱中的原始 id。"
                    "每课设计一项个人可独立完成的活动、检查点和反思，直接向学习者提问。禁止分组、抽查、"
@@ -601,15 +759,23 @@ def design_lessons(board):
                    "给一到三项学习建议，只依据学习证据，不编造分数",
                    {"course": data["course"], "knowledge": data["extracted"],
                     "learner_evidence": data["learner_evidence"], "sources": data["sources"]},
-                   Design, max_tokens=3900)
-    if model is not None:
+                   Design, max_tokens=10000)
+    for attempt in range(2):
         try:
-            material = build_teaching_plan(model, data["document_id"], data["concepts"], data["knowledge_edges"])
-        except (ValueError, KeyError):
-            pass
-        else:
+            if model is None:
+                raise ValueError("教案不符合输出结构或超出字段长度限制")
+            material = build_teaching_plan(model, data["document_id"], data["concepts"], data["knowledge_edges"], complete=True)
+            material["knowledge"]["quality"] = data.get("knowledge_quality", {})
             return update(board, "lesson_designer", "model", material=material)
-    return update(board, "lesson_designer", "failed")
+        except (ValueError, KeyError) as exc:
+            if attempt:
+                return update(board, "lesson_designer", "failed", details={"reason": str(exc)})
+            model, _ = ask(board, "你是教案设计修复智能体。严格使用已验证图谱的原始概念 id。"
+                "为每个概念生成一节简短小课，不跨概念合并，覆盖所有概念，不添加新概念。"
+                "按先修关系排序，不改变图谱。stage不超过40字，objective/hook/checkpoint/exit_ticket不超过150字，"
+                "activity不超过200字。修复反馈指出的问题。",
+                {"course": data["course"], "knowledge": data["extracted"], "sources": data["sources"],
+                 "learner_evidence": data["learner_evidence"], "validation_error": str(exc)}, Design, max_tokens=14000)
 
 
 def _chain(graph, *names):

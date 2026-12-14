@@ -43,7 +43,7 @@ export function renderLearningText(text) {
 
 export const GuidedWorkspace = {
   components: {WorkIcon, ReplyMetrics, ThinkingIndicator},
-  props: {courseId: Number, courseName: String, api: Function},
+  props: {courseId: Number, courseName: String, api: Function, focusConcept: String},
   emits: ['documents', 'project-title', 'profile'],
   data: () => ({sessions: [], documents: [], sid: 0, state: null, legacy: [], legacyMode: false,
     busy: false, error: '', notice: '', pane: 'dialogue', creating: false, title: '', goal: '', selectedDocs: [],
@@ -74,6 +74,20 @@ export const GuidedWorkspace = {
     draftKey() { return 'guided-draft:' + (sessionStorage.getItem('learningToken') || '').slice(-12) + ':' + this.courseId + ':' + this.sid; },
   },
   methods: {
+    async openConcept() {
+      if (!this.focusConcept) return;
+      const matches = (this.state?.sections || []).filter(section => section.concept_ids?.includes(this.focusConcept));
+      const target = matches.find(section => section.status !== 'done' && section.status !== 'locked') || matches[0];
+      if (!target) {
+        this.notice = '当前项目没有对应知识点的小节，请选择已有的其他学习项目，或核对课程资料。未自动新建项目。';
+      } else if (target.status === 'locked') {
+        this.notice = '“' + target.title + '”的先修小节尚未完成，请先从当前可学习的小节补齐基础。';
+      } else if (this.state.active_section === target.id) {
+        this.notice = '已定位到对应小节：“' + target.title + '”。';
+      } else {
+        await this.activate(target);
+      }
+    },
     renderText: renderLearningText,
     taskLabel(status) { return {not_started:'待开始',editing:'编辑中',locked:'先修待完成',needs_changes:'需要修改',needs_review:'代码已变化，待复核',awaiting_explanation:'实现已核对，待解释验证',passed:'已通过',unavailable:'待重试评审'}[status] || '待检查'; },
     async prepareProject() { this.apply(await this.api(this.url('/project-plan'), 'POST', {version:this.state.version})); },
@@ -235,6 +249,7 @@ export const GuidedWorkspace = {
       this.pane = 'dialogue';
       this.simulationOpen = false;
       this.$emit('project-title', session?.title || '');
+      await this.openConcept();
       this.$nextTick(this.scrollEnd);
     },
     async refresh() {
@@ -386,6 +401,7 @@ export const GuidedWorkspace = {
       await this.refreshList();
       const last = this.sessions.filter(s => s.guided).at(-1);
       if (last) await this.choose(last.id);
+      else if (this.focusConcept) this.notice = '尚无已有学习项目。请先创建学习对话并选择课程资料；本次未自动调用模型或创建项目。';
     });
   },
   beforeUnmount() { this.persistDraft(); window.removeEventListener('beforeunload', this.preventExit); window.removeEventListener('keydown', this.shortcut); },
@@ -410,7 +426,7 @@ export const GuidedWorkspace = {
           <button class="guided-new" :disabled="busy" @click="openCreate"><work-icon name="plus"/>新建学习对话</button>
           <div class="guided-section-label"><span>学习路径</span><small>{{state?.sections.length ? activeIndex+' / '+state.sections.length : '待开始'}}</small></div>
           <div class="guided-lessons">
-            <p v-if="!sid" class="guided-muted">导入课程资料，带着一个目标开始学习。</p>
+            <p v-if="!sid" class="guided-muted">填写学习目标，自动搜集课程资料后开始学习。</p>
             <button v-for="(s,i) in state?.sections || []" :key="s.id" class="guided-section" :class="{'is-selected':state.active_section===s.id,'is-done':s.status==='done','is-locked':s.status==='locked'}" :disabled="busy || s.status==='locked'" :aria-current="state.active_section===s.id?'step':null" @click="perform(()=>activate(s))">
               <span class="guided-step-number"><work-icon v-if="s.status==='done'" name="check"/><work-icon v-else-if="s.status==='locked'" name="lock"/><template v-else>{{String(i+1).padStart(2,'0')}}</template></span>
               <span class="guided-step-title">{{s.title}}<small>{{s.needs_review?'建议复习':s.status==='done'?'已完成':s.status==='locked'?'待解锁':state.active_section===s.id?(s.coverage?'学习中 · 掌握度 '+s.score+'/100':'学习中 · 待诊断'):'可学习'}}</small><span v-if="state.active_section===s.id && s.coverage" class="guided-step-meter"><i :style="{width:s.score+'%'}"></i></span></span>
@@ -426,7 +442,7 @@ export const GuidedWorkspace = {
         <div v-if="ready && !legacyMode" class="guided-task-bar"><button v-if="activeTask" @click="openDialog('projectDialog')"><work-icon name="code"/><span>当前：{{activeTask.title}}<small>{{taskLabel(activeTask.status)}}</small></span><work-icon name="down"/></button><span v-else class="guided-muted">{{state.blueprint?'先理解当前小节，再逐步完成项目代码。':'为当前项目补充代码任务计划。'}}</span><button v-if="state.blueprint" class="guided-text-button" @click="openDialog('projectDialog')">项目要求</button><button v-else class="guided-text-button" :disabled="busy" @click="perform(prepareProject)">生成项目计划</button></div>
         <div ref="log" class="guided-log" role="log" aria-label="学习对话记录" :aria-busy="busy" @scroll="onLogScroll">
           <div class="guided-chat-inner">
-            <div v-if="!sid" class="guided-welcome"><span class="guided-welcome-icon"><work-icon name="spark"/></span><span class="guided-eyebrow">项目式学习</span><h2>带着一个目标，<br>逐步完成你的项目</h2><p>从你已有的理解出发，在对话与实践中发现问题、完善思路。</p><button class="guided-primary" :disabled="busy" @click="openCreate">创建学习对话<work-icon name="arrow"/></button><button class="guided-text-button" @click="$emit('documents')">先导入课程资料</button></div>
+            <div v-if="!sid" class="guided-welcome"><span class="guided-welcome-icon"><work-icon name="spark"/></span><span class="guided-eyebrow">项目式学习</span><h2>带着一个目标，<br>逐步完成你的项目</h2><p>从你已有的理解出发，在对话与实践中发现问题、完善思路。</p><button class="guided-primary" :disabled="busy" @click="openCreate">创建学习对话<work-icon name="arrow"/></button><button class="guided-text-button" @click="$emit('documents')">填写目标并自动准备课程</button></div>
             <template v-if="legacyMode"><p class="guided-muted">历史会话只读保留。新建学习对话即可使用项目工作区。</p><template v-for="t in legacy" :key="t.id"><article class="guided-message is-student"><div class="guided-message-author">我</div><p>{{t.question}}</p></article><article class="guided-message"><div class="guided-message-author"><span class="guided-tutor-icon"><work-icon name="spark"/></span>历史回复</div><div class="guided-rich-text" v-html="renderText(t.content)"></div><reply-metrics :metrics="t.metrics"></reply-metrics></article></template></template>
             <template v-if="state">
               <div class="guided-day-divider"><span>围绕目标，一步一步来</span></div>

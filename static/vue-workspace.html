@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/assets/workbench.css" />
   <link rel="stylesheet" href="/assets/guided-workspace.css" />
   <link rel="stylesheet" href="/assets/model-ui.css" />
+  <link rel="stylesheet" href="/assets/knowledge-graph.css" />
 </head>
 <body>
 <div id="app" v-cloak class="h-screen w-screen bg-[#F9FAFB] text-[#111827]">
@@ -46,7 +47,7 @@
   </section>
 
   <!-- ============ 主界面 ============ -->
-  <div v-else class="h-full w-full flex overflow-hidden">
+  <div v-else class="h-full w-full flex overflow-hidden" data-learning-app :aria-busy="busy">
 
     <!-- 移动端遮罩 -->
     <div v-if="navOpen || (page!=='studio' && sourcesOpen)" class="fixed inset-0 bg-black/20 backdrop-blur-[1px] z-20" :class="{'lg:hidden':page!=='studio'}" @click="navOpen=false;sourcesOpen=false"></div>
@@ -68,7 +69,7 @@
       <!-- 课程切换 -->
       <div class="p-3 border-b border-[#F3F4F6]">
         <div class="text-[11px] font-medium text-[#9CA3AF] px-2 mb-1.5 uppercase tracking-wider">当前课程</div>
-        <div class="space-y-0.5">
+        <div class="space-y-0.5 max-h-52 overflow-y-auto">
           <button v-for="c in courses" :key="c.id" @click="run(()=>course(c.id))" :class="['w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors', cid===c.id ? 'bg-[#EEF2FF] text-[#3B5BDB] font-medium' : 'text-[#374151] hover:bg-[#F3F4F6]']">
             <span class="truncate">{{c.name}}</span>
           </button>
@@ -157,13 +158,13 @@
             <div class="w-12 h-12 mx-auto rounded-xl bg-[#EEF2FF] text-[#3B5BDB] flex items-center justify-center">
               <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"/></svg>
             </div>
-            <p class="text-sm text-[#9CA3AF]">先创建课程，再导入课程资料，即可开始问答学习。</p>
+            <p class="text-sm text-[#9CA3AF]">创建课程并填写学习目标，系统将联网搜集资料并生成知识图谱。</p>
             <button @click="run(()=>create('courses'))" class="px-4 py-2 rounded-xl bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-sm font-medium transition-colors">＋ 新建课程</button>
           </div>
         </div>
 
         <template v-else>
-          <guided-workspace v-if="page==='studio'" :key="cid" :course-id="cid" :course-name="courses.find(c=>c.id===cid)?.name" :api="api"
+          <guided-workspace v-if="page==='studio'" :key="cid" :course-id="cid" :course-name="courses.find(c=>c.id===cid)?.name" :api="api" :focus-concept="learningConcept"
             @documents="run(openDocsModal)" @project-title="workspaceTitle=$event" @profile="run(()=>goto('profile'))"></guided-workspace>
 
           <!-- ============ 目标与学习路径 ============ -->
@@ -256,92 +257,10 @@
             </div>
           </section>
 
-          <section v-else-if="page==='profile'" class="h-full overflow-y-auto px-4 py-6">
-            <div class="max-w-5xl mx-auto space-y-4">
-              <div class="study-toolbar profile-tabs" aria-label="图谱视图">
-                <button @click="profileTab='course'" :aria-pressed="profileTab==='course'">课程图谱</button>
-                <button @click="profileTab='learner'" :aria-pressed="profileTab==='learner'">学生画像</button>
-              </div>
-              <template v-if="profileTab==='course'">
-              <div v-if="activeConcept" class="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-4">
-                <h2 class="text-base font-semibold text-[#111827]">课程知识图谱</h2>
-                <p class="text-xs text-[#6B7280]">箭头表示先修 → 后续。点击节点查看来源和其他关系。</p>
-                <div class="max-h-80 overflow-auto rounded-xl bg-[#F9FAFB]">
-                  <svg :width="graphDrawing.width" :height="graphDrawing.height" role="img" aria-label="课程知识点先修关系图">
-                    <defs><marker id="course-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-                      <path d="M0,0 L8,4 L0,8 Z" fill="#94A3B8" />
-                    </marker></defs>
-                    <path v-for="edge in graphDrawing.edges" :key="edge.from+edge.to"
-                      :d="'M'+(edge.a.x+156)+','+(edge.a.y+22)+' C'+(edge.a.x+178)+','+(edge.a.y+22)+' '+(edge.b.x-22)+','+(edge.b.y+22)+' '+edge.b.x+','+(edge.b.y+22)"
-                      fill="none" stroke="#94A3B8" stroke-width="1.5" marker-end="url(#course-arrow)" />
-                    <g v-for="node in graphDrawing.nodes" :key="node.id" role="button" tabindex="0" :aria-label="node.label"
-                      @click="selectedConcept=node.id" @keydown.enter.prevent="selectedConcept=node.id" @keydown.space.prevent="selectedConcept=node.id"
-                      class="cursor-pointer">
-                      <title>{{node.label}}</title>
-                      <rect :x="node.x" :y="node.y" width="156" height="44" rx="10"
-                        :fill="node.id===activeConcept.id ? '#3B5BDB' : '#FFFFFF'" stroke="#CBD5E1" />
-                      <text :x="node.x+78" :y="node.y+27" text-anchor="middle" font-size="12"
-                        :fill="node.id===activeConcept.id ? '#FFFFFF' : '#374151'">{{node.label.length>11 ? node.label.slice(0,10)+'…' : node.label}}</text>
-                    </g>
-                  </svg>
-                </div>
-                <div class="rounded-xl bg-[#F9FAFB] p-4 space-y-3 text-sm">
-                  <h3 class="font-semibold text-[#111827]">{{activeConcept.label}}</h3>
-                  <p class="text-[#4B5563]">{{activeConcept.summary}}</p>
-                  <div v-if="conceptLinks.length" class="flex flex-wrap gap-2">
-                    <button v-for="{target,label} in conceptLinks" :key="target.id+label" @click="selectedConcept=target.id"
-                      class="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs text-[#3B5BDB]">{{label}} · {{target.label}}</button>
-                  </div>
-                  <button @click="showSources(conceptSources(activeConcept),0)" class="text-xs text-[#3B5BDB] hover:underline">查看原文依据</button>
-                </div>
-              </div>
-                <div v-if="!activeConcept" class="study-card">
-                  <p>课程资料生成图谱后，可在这里查看知识点和关系。</p>
-                  <button class="studio-link" @click="run(openDocsModal)">打开课程资料</button>
-                </div>
-              </template>
-              <template v-else-if="profile">
-                <div class="study-card">
-                  <p class="studio-muted">对话 {{profile.behavior.messages}} 轮 · 通过检查点 {{profile.behavior.checkpoint_passed ?? 0}} 个</p>
-                  <p v-if="!profileTopics.length" class="studio-muted">课程图谱生成后会显示知识点。获得可评分证据后，节点会显示掌握分。</p>
-                  <div v-else class="profile-graph" aria-label="个人知识掌握图谱">
-                    <svg :width="profileGraphDrawing.width" :height="profileGraphDrawing.height">
-                      <defs><marker id="profile-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#94A3B8"/></marker></defs>
-                      <path v-for="edge in profileGraphDrawing.edges" :key="edge.from+':'+edge.to+':'+edge.type"
-                        :d="profileEdgePath(edge)" fill="none" :stroke="edge.type==='practice' ? '#CBD5E1' : '#94A3B8'"
-                        :stroke-dasharray="edge.type==='practice' ? '4 4' : null"
-                        :marker-end="edge.type==='prerequisite' ? 'url(#profile-arrow)' : null"/>
-                      <g v-for="node in profileGraphDrawing.nodes" :key="node.id" :role="node.type==='topic' ? 'button' : null"
-                        :tabindex="node.type==='topic' ? 0 : null"
-                        :aria-label="node.type==='topic' ? node.label+' '+(node.mastery ?? '待评估') : '学习者'"
-                        :aria-pressed="node.type==='topic' ? activeProfileNode?.id===node.id : null"
-                        @click="selectProfileNode(node)" @keydown.enter.prevent="selectProfileNode(node)" @keydown.space.prevent="selectProfileNode(node)"
-                        :class="{'profile-node':node.type==='topic'}">
-                        <title>{{node.label}}</title>
-                        <rect :x="node.x" :y="node.y" width="172" height="52" rx="9"
-                          :fill="node.type==='learner' ? '#EEF2FF' : node.mastery==null ? '#FFFFFF' : node.mastery>=75 ? '#E7F6EF' : '#FFF4DE'"
-                          :stroke="activeProfileNode?.id===node.id ? '#3B5BDB' : '#CBD5E1'"
-                          :stroke-width="activeProfileNode?.id===node.id ? 2 : 1"/>
-                        <text :x="node.x+86" :y="node.y+(node.type==='learner' ? 31 : 21)" text-anchor="middle" font-size="12" fill="#111827">{{node.label.length>14 ? node.label.slice(0,13)+'…' : node.label}}</text>
-                        <text v-if="node.type==='topic'" :x="node.x+86" :y="node.y+39" text-anchor="middle" font-size="11" fill="#4B5563">{{node.mastery==null ? '待评估' : '掌握度 '+node.mastery+' / 100'}}</text>
-                      </g>
-                    </svg>
-                  </div>
-                </div>
-                <article v-if="activeProfileNode" class="study-card" aria-label="知识点评估">
-                  <h3>{{activeProfileNode.label}}</h3>
-                  <p class="studio-muted">掌握度 {{activeProfileNode.mastery ?? '待评估'}} · {{activeProfileNode.evidence_count}} 条近期计分证据</p>
-                  <template v-if="activeProfileNode.assessment">
-                    <p class="study-card-label">最新 AI 能力评估 · {{activeProfileNode.assessment.origin==='checkpoint' ? '检查点' : '对话'}} · {{activeProfileNode.assessment.score}} / 100</p>
-                    <p>{{activeProfileNode.assessment.feedback}}</p>
-                    <blockquote class="profile-evidence">{{activeProfileNode.assessment.quote}}</blockquote>
-                    <button v-if="activeProfileNode.assessment.citations?.length" class="studio-link" @click="showSources(activeProfileNode.assessment.citations,0)">查看评估参考的课程原文</button>
-                  </template>
-                  <p v-else class="studio-muted">该知识点暂无 AI 能力评估。可通过解释理由、举例或完成检查点提供证据。</p>
-                  <p v-if="activeProfileNode.recommendation"><strong>下一步</strong>　{{activeProfileNode.recommendation}}</p>
-                </article>
-              </template>
-            </div>
+          <section v-else-if="page==='profile'" class="kg-page">
+            <knowledge-graph :key="cid" :material="material" :profile="profile" :documents="docs" :loading="busy" :error="error"
+              @sources="showSources($event,0)" @documents="run(openDocsModal)" @refresh="run(refreshGraph)"
+              @learn="run(()=>learnConcept($event))"></knowledge-graph>
           </section>
         </template>
       </div>
@@ -367,6 +286,7 @@
             </span>
           </div>
           <div class="text-[11px] text-[#6B7280] mb-2">{{r.section}}{{r.chunk ? ' · 片段 '+r.chunk : ''}}</div>
+          <a v-if="r.url?.startsWith('https://')" :href="r.url" target="_blank" rel="noopener noreferrer" class="mb-2 block text-xs text-[#3B5BDB] underline">打开课程原文 ↗</a>
           <p class="text-xs text-[#374151] leading-relaxed bg-white p-2.5 rounded-lg border border-[#F3F4F6]">{{r.snippet}}</p>
         </div>
       </div>
@@ -377,22 +297,37 @@
       <div role="dialog" aria-modal="true" aria-labelledby="docs-title" class="bg-white rounded-2xl border border-[#E5E7EB] shadow-xl w-full max-w-md overflow-hidden fade-in">
         <div class="px-5 py-4 border-b border-[#F3F4F6] flex items-center justify-between">
           <div class="min-w-0">
-            <h3 id="docs-title" class="text-sm font-semibold text-[#111827]">课程资料库</h3>
+            <h3 id="docs-title" class="text-sm font-semibold text-[#111827]">学习目标与课程资料</h3>
             <p class="text-xs text-[#6B7280] mt-0.5">{{courses.find(c=>c.id===cid)?.name || ''}}</p>
           </div>
           <button @click="docsOpen=false" class="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] shrink-0" aria-label="关闭">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
-        <div class="p-4 space-y-2 max-h-72 overflow-y-auto">
+        <div class="p-4 space-y-3 max-h-[70vh] overflow-y-auto">
+          <form v-if="cid" @submit.prevent="run(startResearch)" class="space-y-3 rounded-xl border border-[#DBE4FF] bg-[#F8FAFF] p-3">
+            <label for="research-goal" class="block text-sm font-medium text-[#111827]">你希望通过项目学会什么？</label>
+            <textarea id="research-goal" v-model="researchGoal" rows="3" maxlength="2400" required class="w-full rounded-lg border border-[#D1D5DB] p-2 text-sm" placeholder="例如：用 PyTorch 完成小样本手写数字识别，理解损失函数、反向传播和模型评价。"></textarea>
+            <p class="text-xs text-[#6B7280]">系统自动搜索并读取课程资料，严格审查后生成图谱。无需准备或上传文件。</p>
+            <button type="submit" :disabled="busy || researchPoll || researchGoal.trim().length<8" class="rounded-lg bg-[#3B5BDB] px-3 py-2 text-xs font-medium text-white disabled:opacity-50">{{researchPoll ? '正在联网构建…' : '自动搜集资料并生成图谱'}}</button>
+          </form>
+          <section v-if="researchJob" class="space-y-2 rounded-xl border border-[#E5E7EB] p-3" aria-live="polite">
+            <div role="status" class="flex items-center gap-2 text-xs text-[#3B5BDB]"><span v-if="researchPoll" class="inline-block h-3 w-3 animate-spin rounded-full border-2 border-[#DBE4FF] border-t-[#3B5BDB]"></span>{{researchJob.message}}</div>
+            <p class="text-[11px] text-[#6B7280]">DeepSeek Flash · {{researchJob.elapsed_seconds || researchElapsed || 0}} 秒<span v-if="researchJob.metrics"> · {{researchJob.metrics.total_tokens ?? '用量不完整'}} Token</span></p>
+            <p v-if="researchJob.evaluation" class="text-xs font-medium">图谱评分 {{researchJob.evaluation.score}} / 100 · {{researchJob.status==='ready' ? '验收通过' : '待修复'}}（须高于95分且无关键缺陷）</p>
+            <p v-if="researchJob.status==='failed'" role="alert" class="text-xs text-[#B45309]">本次未发布课程，可调整目标后重试。审查与失败记录已保留。</p>
+            <details class="text-xs text-[#4B5563]"><summary class="cursor-pointer">查看搜集与审查记录</summary><ol class="mt-2 space-y-1"><li v-for="(event,index) in researchJob.events" :key="index">{{index+1}}. {{event.message}}</li></ol></details>
+            <details v-if="researchJob.source_review" class="text-xs text-[#4B5563]"><summary class="cursor-pointer">课程资料与评分</summary><div v-for="source in researchJob.source_review.accepted" :key="source.url" class="mt-2"><a :href="source.url" target="_blank" rel="noopener noreferrer" class="text-[#3B5BDB] underline">{{source.title}}</a><span> · {{source.score}} 分</span><p>{{source.rationale}}</p></div><p v-for="source in researchJob.source_review.rejected" :key="source.url" class="mt-1 text-[#B45309]">未采用：{{source.title || source.url}} · {{source.reason}}</p></details>
+            <button v-if="researchJob.status==='ready'" @click="run(viewDocumentGraph)" class="text-xs font-medium text-[#3B5BDB]">查看知识图谱与认知状态 →</button>
+          </section>
           <p v-if="generatingMaterial" role="status" class="text-xs text-[#3B5BDB]">正在处理资料并生成知识图谱、教案和画像，请稍候。</p>
-          <p v-if="!cid" class="text-xs text-[#6B7280] py-6 text-center">请先创建课程，再导入资料。</p>
+          <p v-if="!cid" class="text-xs text-[#6B7280] py-6 text-center">请先创建课程，再填写学习目标。</p>
           <p v-else-if="docsLoading" role="status" class="text-xs text-[#6B7280]">正在加载资料……</p>
           <div v-else-if="docsError" class="flex items-center justify-between gap-2 text-xs">
             <span role="alert" class="text-[#B45309]">{{docsError}}</span>
             <button @click="run(openDocsModal)" class="text-[#3B5BDB] shrink-0">重新加载</button>
           </div>
-          <div v-else-if="!docs.length" class="text-xs text-[#9CA3AF] py-6 text-center">暂无资料，点击下方「导入资料」上传 PDF / Word / Markdown。</div>
+          <div v-else-if="!docs.length" class="text-xs text-[#9CA3AF] py-3 text-center">填写学习目标，即可自动创建课程资料。</div>
           <div v-for="d in docs" :key="d.id" class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-[#E5E7EB] bg-white">
             <div class="min-w-0">
               <div class="text-xs font-medium text-[#111827] truncate">{{d.name}}</div>
@@ -400,6 +335,7 @@
             </div>
             <div class="flex items-center shrink-0 gap-2">
               <button v-if="d.graph_status==='ready'" @click="run(viewDocumentGraph)" :disabled="busy" class="text-xs text-[#3B5BDB] disabled:opacity-50">查看图谱</button>
+              <button v-if="d.graph_status==='ready'" @click="run(()=>generateFromMaterial('/courses/'+cid+'/documents/'+d.id+'/graph?force=true'))" :disabled="busy" class="text-xs text-[#3B5BDB] disabled:opacity-50">重新构建图谱</button>
               <button v-else @click="run(()=>generateFromMaterial('/courses/'+cid+'/documents/'+d.id+'/graph'))" :disabled="busy"
                 class="text-xs text-[#3B5BDB] disabled:opacity-50">{{d.graph_status==='pending' ? '生成图谱' : d.graph_status==='generating' ? '检查状态' : '重试'}}</button>
               <button @click="run(()=>deleteDoc(d))" :disabled="busy" class="text-[11px] text-[#9CA3AF] hover:text-[#B45309]">删除</button>
@@ -407,9 +343,9 @@
           </div>
         </div>
         <div class="px-5 py-3 bg-[#F9FAFB] border-t border-[#F3F4F6] flex items-center justify-between">
-          <span class="text-[11px] text-[#9CA3AF]">支持 PDF / Word / Markdown</span>
+          <span class="text-[11px] text-[#9CA3AF]">也可选用已有教学文件</span>
           <label v-if="cid" class="px-3 py-1.5 rounded-lg bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-xs font-medium transition-colors cursor-pointer">
-            + 导入资料
+            补充本地资料
             <input type="file" accept=".pdf,.docx,.md,.txt" class="hidden" :disabled="busy" @change="run(()=>upload($event))" />
           </label>
         </div>

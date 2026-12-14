@@ -6,7 +6,7 @@ from .course_material import normalized
 def related_topics(knowledge, anchors):
     anchors = set(anchors)
     nodes = {node["id"]: node for node in knowledge["nodes"]}
-    labels = {"prerequisite": "先修", "part_of": "组成关系", "related": "相关"}
+    labels = {"prerequisite": "先修", "part_of": "组成关系", "is_a": "类型关系", "related": "相关"}
     links = {}
     for edge in knowledge["edges"]:
         left, right, kind = edge["from"], edge["to"], edge["type"]

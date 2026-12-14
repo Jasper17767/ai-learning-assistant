@@ -47,7 +47,7 @@ def test_learning_workflow(tmp_path, monkeypatch):
     result=call("POST",f"/exercises/{objective['id']}/answer",json={"content":"2"})
     assert result["score"]==0
     graph=call("GET",f"/graphs/profile/{cid}")
-    assert graph["nodes"][1]["mastery"]==50 and graph["version"]>0
+    assert graph["nodes"][1]["mastery"] is None and graph["version"]>0
     proposal=call("POST",f"/goals/{goal['id']}/replan",json={})
     assert proposal["order"]==[1]
     assert c.put(f"/api/goals/{goal['id']}/path",headers=a,json={"version":1}).status_code==409

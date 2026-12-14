@@ -91,7 +91,7 @@ def test_chapter_reading_and_checkpoint_use_visible_evidence(tmp_path, monkeypat
     word.save(raw)
     chunks = main.index_chunks("教程.docx", raw.getvalue())
     selected = [index for index, part in enumerate(chunks, 1)
-                if index in {2, 3} or part["snippet"] in {"神经网络由神经元按层连接。", "反向传播计算梯度。"}]
+                if part["snippet"] in {"神经网络由神经元按层连接。", "反向传播计算梯度。"}]
 
     def model(instruction, context, **kwargs):
         if "知识提取" in instruction:
@@ -158,7 +158,7 @@ def test_uploaded_material_connects_sources_lessons_and_learner(tmp_path, monkey
             {"id": "target", "label": "归并排序", "aliases": ["合卡步骤"], "summary": "分解再合并", "sources": [2]},
         ],
         "relations": [
-            {"source": "base", "target": "target", "type": "prerequisite"},
+            {"source": "base", "target": "target", "type": "prerequisite", "reason": "合并有序部分需要先理解比较操作", "sources": [1, 2]},
             {"source": "target", "target": "base", "type": "contains"},
         ],
         "lessons": [
@@ -209,7 +209,7 @@ def test_uploaded_material_connects_sources_lessons_and_learner(tmp_path, monkey
         assert client.get("/api" + base + "/material", headers=other).status_code == 404
         assert call("POST", base + f"/documents/{doc['id']}/graph")["graph_status"] == "ready"
         assert call("POST", base + f"/documents/{doc['id']}/graph")["graph_status"] == "ready"
-        assert model.calls == 3
+        assert model.calls == 4
         assert [step["agent"] for step in call("GET", base + "/documents")[0]["agent_trace"]] == [
             "knowledge_extractor", "lesson_designer",
         ]
@@ -234,10 +234,10 @@ def test_uploaded_material_connects_sources_lessons_and_learner(tmp_path, monkey
         })
         call("POST", f"/exercises/{base_exercise['id']}/answer", json={"content": "1"})
         first = call("GET", base + "/blocks")[0]
-        assert first["question"]["level"] == "review" and first["id"] == blocks[0]["id"]
+        assert first["question"]["level"] == "diagnostic" and first["id"] == blocks[0]["id"]
         first_path = base + "/blocks/" + first["id"]
         assert client.post("/api" + first_path + "/checkpoint", headers=headers, json={
-            "content": "依据比较结果判断顺序。", "question_id": blocks[0]["question"]["id"],
+            "content": "依据比较结果判断顺序。", "question_id": "stale-diagnostic-id",
         }).status_code == 409
         saved = call("POST", first_path + "/checkpoint", json={
             "content": "依据比较结果判断顺序。", "question_id": first["question"]["id"],
@@ -246,7 +246,7 @@ def test_uploaded_material_connects_sources_lessons_and_learner(tmp_path, monkey
             call("POST", f"/exercises/{base_exercise['id']}/answer", json={"content": "0"})
         assert call("GET", base + "/blocks")[0]["question"] == saved["question"]
         target_id = targets["归并排序"]
-        assert {"from": targets["比较操作"], "to": target_id, "type": "part_of"} in material["knowledge"]["edges"]
+        assert any(edge["from"] == targets["比较操作"] and edge["to"] == target_id and edge["type"] == "part_of" for edge in material["knowledge"]["edges"])
         profile = call("GET", f"/graphs/profile/{cid}")
         assert next(n for n in profile["nodes"] if n["id"] == target_id)["mastery"] is None
         assert any(node.get("recommendation") for node in profile["nodes"])
@@ -281,7 +281,7 @@ def test_uploaded_material_connects_sources_lessons_and_learner(tmp_path, monkey
         assert exercise["concept_id"] == target_id
         assert exercise["lesson_id"] == material["plan"]["nodes"][1]["id"]
         call("POST", f"/exercises/{exercise['id']}/answer", json={"content": "0"})
-        assert call("GET", path)["nodes"][1]["current"] == 100
+        assert call("GET", path)["nodes"][1]["current"] is None
         def assess(instruction, context, **kwargs):
             if "检查点评估 Agent" in instruction:
                 yield json.dumps({"accuracy": 99, "reasoning": 96, "evidence": 98, "mastered": True,
@@ -308,7 +308,7 @@ def test_uploaded_material_connects_sources_lessons_and_learner(tmp_path, monkey
         current = call("POST", first_path + "/checkpoint",
                        json={"content": "依据两个元素的值判断它们的相对顺序，相等时比较结果相同。"})[1]
         assert first_node()["assessment"]["origin"] == "checkpoint"
-        assert current["question"]["level"] == "apply"
+        assert current["question"]["level"] == "diagnostic"
         assert "归并排序" in current["checkpoint"]
         assert [ref["chunk"] for ref in current["citations"]] == [2]
         assert call("GET", reading_url) == [{
@@ -317,7 +317,7 @@ def test_uploaded_material_connects_sources_lessons_and_learner(tmp_path, monkey
         }]
         with main.db() as c:
             saved = json.loads(c.execute("SELECT body FROM items WHERE kind='learner_graph'").fetchone()["body"])
-            assert next(n for n in saved["nodes"] if n["id"] == target_id)["mastery"] == 100
+            assert next(n for n in saved["nodes"] if n["id"] == target_id)["mastery"] is None
 
         call("DELETE", base + f"/documents/{doc['id']}")
         assert not call("GET", base + "/material")["knowledge"]["nodes"]

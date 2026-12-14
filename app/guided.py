@@ -7,6 +7,8 @@ import re
 from itertools import groupby
 
 from .course_material import course_material, match_concepts, normalized
+from .course_material import prerequisite_order
+from .source_content import source_role
 
 CHUNK_SIZE = 900
 CHUNK_STEP = 780
@@ -17,7 +19,7 @@ FRONT_MATTER = re.compile(
     r"^(?:封面|扉页|版权(?:声明|信息|页)?|(?:课程|内容)?目录|目次|前言|序言|引言|序|"
     r"(?:课程|教程|阅读|使用)(?:简介|概览|导读|说明)|"
     r"(?:课程|教学|学习|本课|本章)目标|(?:学习|教学|课程)(?:路线(?:图)?|路径)|"
-    r"前置(?:知识)?(?:要求)?|先修(?:要求|知识)|适合人群|参考文献|致谢|"
+    r"前置(?:知识)?(?:要求)?|先修(?:要求|知识)|适合人群|参考文献|致谢|资料身份与范围|来源索引|"
     r"(?:本章|本节|项目[一二三四五六七八九十\d]*|课程|章节)?(?:小结|总结|回顾)|"
     r"进阶方向|拓展方向|后续学习建议|学习建议|完整代码(?:汇总)?|代码汇总|"
     r"table of contents|contents|preface|learning objectives|prerequisites|copyright)(?:$|\s|[:：—–-])",
@@ -40,6 +42,8 @@ PROGRAMMING = re.compile(
 
 
 def front_matter(title):
+    if source_role(title) in {"metadata", "reference", "assessment"}:
+        return True
     title = normalized(TABLE_SUFFIX.sub("", title)).strip("#* ")
     title = DOCX_CHAPTER.sub("", title)
     title = re.sub(r"^\d+(?:\.\d+)*[.、]?\s+", "", title)
@@ -269,7 +273,9 @@ def personalize_checkpoint(block, concepts, learner_topics, body_refs, chapter_l
     block.update(
         checkpoint=question["prompt"], question_type=question["reason"].split(" · ")[0],
         question=question, citations=list(refs.values())[:3], hook="",
-        objective=f"结合原文学习「{question['topic']}」。" if question["topic"] else "从原文提炼并解释一个概念。",
+        objective=("分别解释并区分：" + "、".join(concepts[c]["label"] for c in block["concept_ids"])
+                   if len(block.get("concept_ids", [])) > 1 else
+                   f"结合原文学习「{question['topic']}」。" if question["topic"] else "从原文提炼并解释一个概念。"),
         activity="阅读本节原文，找出支持你判断的定义、条件或步骤。",
         exit_ticket="哪一点还需要查证？",
     )
@@ -321,6 +327,8 @@ def checkpoint_question(block, target, learner_topics, evidence):
 def learning_blocks(documents, attempts, is_heading_fragment, profile, *, reading_block_id=None, plans=None,
                     code_states=None, guidance=None, debug_unlock=False):
     material = course_material(documents)
+    if material["knowledge"]["quality"]["status"] in {"needs_review", "needs_material"}:
+        return []
     sources = {
         (doc["id"], index): {
             "document_id": doc["id"], "document": doc["name"], "chunk": index,
@@ -396,8 +404,11 @@ def learning_blocks(documents, attempts, is_heading_fragment, profile, *, readin
                 )},
                 "title": sources[section]["section"] if len(sections) > 1 else lesson["title"],
                 "id": key, "citations": refs if len(sections) == 1 else [sources[scope[0]]],
+                "content_role": source_role(sources[section]["section"]),
                 "question_type": CHECKPOINT_LABELS.get(lesson.get("checkpoint_type"), "教案检查点"),
-                "concept_ids": [concept["id"] for concept in teachings[lesson["id"]]],
+                "concept_ids": [concept["id"] for concept in teachings[lesson["id"]]
+                                if any(section_keys.get((ref["document_id"], ref["chunk"])) == section
+                                       for ref in concept["sources"])],
                 "origin": "lesson",
                 "shared_concepts": extra_concepts,
             })
@@ -415,6 +426,7 @@ def learning_blocks(documents, attempts, is_heading_fragment, profile, *, readin
             block_order[f"source:{doc['id']}:{index}"] = section
             blocks.append({
                 "id": f"source:{doc['id']}:{index}",
+                "content_role": source_role(ref["section"]),
                 "title": ref["section"], "stage": doc["name"], "minutes": 5,
                 "objective": "从本段找出一个可以用原文支持的结论。",
                 "hook": "", "activity": "阅读片段，找出一条结论及其依据。",
@@ -429,7 +441,7 @@ def learning_blocks(documents, attempts, is_heading_fragment, profile, *, readin
     learner_topics = {node["concept_id"]: node for node in profile["nodes"]
                       if node["type"] == "topic" and node.get("concept_id")}
     has_current = False
-    blocks.sort(key=lambda block: block_order[block["id"]])
+    blocks = order_learning_blocks(blocks, block_order, material["knowledge"]["edges"], reading_seeds)
     for index, block in enumerate(blocks, 1):
         seed = reading_seeds.get(block["id"])
         extra_concepts = block.pop("shared_concepts", [])
@@ -437,6 +449,9 @@ def learning_blocks(documents, attempts, is_heading_fragment, profile, *, readin
         block["id"] += ":" + revision
         if extra_concepts:
             block["concept_ids"] = list(dict.fromkeys([*block.get("concept_ids", []), *extra_concepts]))
+            if seed:
+                block["title"] = sources[seed[0]]["section"]
+            block["objective"] = "分别解释并区分：" + "、".join(concepts[c]["label"] for c in block["concept_ids"])
         history = progress.get(block["id"], [])
         last = next((item for item in reversed(history) if item.get("question", {}).get("kind") != "code"
                      and not item.get("question", {}).get("related_to")), None)
@@ -480,6 +495,57 @@ def learning_blocks(documents, attempts, is_heading_fragment, profile, *, readin
                 block["scope_version"] = scope_version
                 block["studio_sources"] = list(refs.values())
     return blocks
+
+
+def order_learning_blocks(blocks, priority, knowledge_edges, reading_seeds=None):
+    """Display reading paths in dependency order without changing citation IDs.
+
+    A source section combining interleaved dependencies is split by concept,
+    never repaired by deleting a prerequisite.
+    """
+    for block in blocks:
+        block["concept_ids"] = list(dict.fromkeys([*block.get("concept_ids", []), *block.get("shared_concepts", [])]))
+    owner = {}
+    for block in blocks:
+        for concept in block.get("concept_ids", []):
+            owner.setdefault(concept, block["id"])
+    # A concept may be cited in several sections. It has one assessment owner;
+    # another mention must not become an earlier, unconstrained checkpoint.
+    for block in blocks:
+        block["concept_ids"] = [c for c in block.get("concept_ids", []) if owner[c] == block["id"]]
+        if "shared_concepts" in block:
+            block["shared_concepts"] = [c for c in block["shared_concepts"] if owner[c] == block["id"]]
+    dependencies = [{"from":owner[e["from"]],"to":owner[e["to"]],"type":"prerequisite"}
+        for e in knowledge_edges if e["type"]=="prerequisite" and e["from"] in owner and e["to"] in owner
+        and owner[e["from"]]!=owner[e["to"]]]
+    ids = [b["id"] for b in blocks]
+    ranked = {key:i for i,key in enumerate(sorted(ids,key=lambda key:priority[key]))}
+    try:
+        ordered = prerequisite_order(ids,dependencies,ranked)
+    except ValueError:
+        # A DAG can acquire a cycle when several concepts share a reading
+        # section. Split the assessment focus while retaining the same source
+        # context; never remove a concept prerequisite to make the UI sortable.
+        split, split_priority = [], {}
+        for block in blocks:
+            concepts = block.get("concept_ids", [])
+            if len(concepts) <= 1:
+                split.append(block)
+                split_priority[block["id"]] = priority[block["id"]]
+                continue
+            for concept in concepts:
+                part = {**block, "id": f"{block['id']}:focus:{concept}",
+                        "concept_ids": [concept], "shared_concepts": [],
+                        "split_reason": "同一阅读节包含交错的先修依赖，按概念拆分检查重点。"}
+                split.append(part)
+                split_priority[part["id"]] = priority[block["id"]]
+                if reading_seeds is not None and block["id"] in reading_seeds:
+                    reading_seeds[part["id"]] = reading_seeds[block["id"]]
+        if len(split) == len(blocks):
+            raise ValueError("知识先修关系存在环，无法形成阅读路径。")
+        return order_learning_blocks(split, split_priority, knowledge_edges, reading_seeds)
+    by_id = {b["id"]:b for b in blocks}
+    return [by_id[key] for key in ordered]
 
 
 def public_blocks(blocks):

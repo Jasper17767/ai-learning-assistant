@@ -101,7 +101,31 @@ def reply_metrics():
     return usage.snapshot() if usage else None
 
 
-def completion(instruction, context, streaming=False, max_tokens=900, *, json_output=False):
+def tool_completion(messages, tools):
+    config = current_config()
+    if not config["api_key"]:
+        raise ValueError("请先在模型设置中配置 API Key")
+    payload = {"model": config["model"], "messages": messages, "tools": tools,
+               "tool_choice": "auto", "parallel_tool_calls": False, "max_tokens": 6500, "stream": False, "temperature": 0.1}
+    if config["provider"] == "qwen":
+        payload["enable_thinking"] = False
+    elif config["model"] != "deepseek-reasoner":
+        payload["thinking"] = {"type": "disabled"}
+    request = Request(PROVIDERS[config["provider"]]["url"], data=json.dumps(payload).encode(),
+        headers={"Authorization": "Bearer " + config["api_key"], "Content-Type": "application/json"})
+    usage = _usage.get()
+    if usage:
+        usage.calls += 1
+    with urlopen(request, timeout=120) as response:
+        data = json.load(response)
+    if usage:
+        usage.record(data.get("usage"))
+    if data["choices"][0].get("finish_reason") == "length":
+        raise ValueError("联网工具调用超出输出预算，请重试")
+    return data["choices"][0]["message"]
+
+
+def completion(instruction, context, streaming=False, max_tokens=900, *, json_output=False, temperature=None):
     config = current_config()
     if not config["api_key"]:
         raise ValueError("请先在模型设置中配置 API Key")
@@ -113,6 +137,8 @@ def completion(instruction, context, streaming=False, max_tokens=900, *, json_ou
         ],
         "max_tokens": max_tokens, "stream": streaming,
     }
+    if temperature is not None:
+        payload["temperature"] = temperature
     if config["provider"] == "qwen":
         payload["enable_thinking"] = False
     elif config["model"] != "deepseek-reasoner":

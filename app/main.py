@@ -189,7 +189,7 @@ def update_body(c, u, item, data):
 def material_status(document):
     state = document.get("material", {})
     status = state.get("status", "pending")
-    if status == "generating" and time.time() - state["started"] > 90:
+    if status == "generating" and time.time() - state["started"] > 600:
         return "failed"
     return status
 
@@ -197,10 +197,16 @@ def material_status(document):
 def learning_events(c, u, cid):
     events = [items(c, u, kind, cid) for kind in ("attempt", "message", "activity", "checkpoint_attempt")]
     # New project evidence also contributes to the existing course-wide portrait.
+    turns = {row["id"]: row for row in items(c, u, "guided_turn", cid)}
     for row in items(c, u, "learning_evidence", cid):
-        events[2].append({"id": row["id"], "created": row["created"], "action": "guided_learning",
+        turn = turns.get(row.get("event_id"), {})
+        events[2].append({"id": row.get("event_id", row["id"]), "created": row["created"], "action": "guided_learning",
+            "question": turn.get("student_text") or turn.get("question") or row["quote"],
             "observations": [{"concept_id": row["concept_id"], "score": row["score"],
                 "quote": row["quote"], "feedback": row["reason"], "next_step": "结合当前项目继续验证。",
+                "evidence_kind": "code_reasoning" if row.get("source") == "code" else
+                                 "application" if row.get("dimension") in {"application", "debugging"} else "explanation",
+                "mastery_eligible": row.get("source") != "code",
                 "citations": row["citations"], "session_id": row["session_id"]}]})
     return events
 
@@ -223,18 +229,24 @@ def save_profile(c, u, cid):
 
 def course_graph(c, u, cid):
     saved = items(c, u, "learner_graph", cid)
-    return saved[0] if saved else build_profile(c, u, cid)
+    # Apply current evidence semantics and time windows without rewriting student events.
+    refreshed = build_profile(c, u, cid)
+    if saved:
+        refreshed["version"] = max(refreshed["version"], saved[0]["version"])
+    return refreshed
 
 
-def generate_material(cid, did, u):
+def generate_material(cid, did, u, force=False):
     with db() as c:
         course = lock_course(c, u, cid)
         document, _ = get(c, u, "document", did, cid)
         status = material_status(document)
-        if status in {"ready", "generating"}:
+        if status == "generating" or (status == "ready" and not force):
             return status
         started = time.time()
         available = model_available()
+        if force and status == "ready" and not available:
+            fail(422, "请先配置模型密钥再重新构建，原有图谱已保留")
         document["material"] = {"status": "generating" if available else "unavailable", "started": started}
         update_body(c, u, did, document)
         if available:
@@ -249,7 +261,10 @@ def generate_material(cid, did, u):
             sources=select_sources(document["chunks"]), learner_evidence=signals,
         )
         output = run["data"].get("material")
-        material = {"status": "ready" if output else "failed",
+        if output:
+            output["knowledge"].setdefault("quality", {}).update(
+                selected_chunks=len(select_sources(document["chunks"])), total_chunks=len(document["chunks"]))
+        material = {"status": "ready" if output else "failed", "metrics": reply_metrics(),
                     "agent_trace": run["trace"], **(output or {})}
     except Exception as exc:
         log.warning("Course material generation failed for document %s (%s)", did, type(exc).__name__)
@@ -274,7 +289,7 @@ def generate_material(cid, did, u):
 def index():
     static = ROOT / "static"
     page = (static / "vue-workspace.html").read_text(encoding="utf-8")
-    for asset in ("vue-app.js", "workbench.css", "guided-workspace.css", "model-ui.css"):
+    for asset in ("vue-app.js", "workbench.css", "guided-workspace.css", "model-ui.css", "knowledge-graph.css"):
         version = hashlib.sha256((static / asset).read_bytes()
                                  + ((static / "card-dialogue.js").read_bytes()
                                     + (static / "guided-workspace.js").read_bytes() if asset == "vue-app.js" else b"")).hexdigest()[:16]
@@ -282,7 +297,7 @@ def index():
     # Version imported modules too; the entry module's query does not bust their cache.
     imports = {"/assets/" + asset: "/assets/" + asset + "?v=" + hashlib.sha256(
         (static / asset).read_bytes()).hexdigest()[:16]
-        for asset in ("guided-workspace.js", "card-dialogue.js", "model-ui.js")}
+        for asset in ("guided-workspace.js", "card-dialogue.js", "model-ui.js", "knowledge-graph.js")}
     page = page.replace('<script type="module"', '<script type="importmap">' + json.dumps(
         {"imports": imports}) + '</script>\n<script type="module"')
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
@@ -453,8 +468,8 @@ def upload(cid:int,file:UploadFile=File(...),u=Depends(user)):
 
 
 @app.post("/api/courses/{cid}/documents/{did}/graph")
-def retry_material(cid: int, did: int, u=Depends(user)):
-    return ok({"id": did, "graph_status": generate_material(cid, did, u)})
+def retry_material(cid: int, did: int, force: bool = False, u=Depends(user)):
+    return ok({"id": did, "graph_status": generate_material(cid, did, u, force=force)})
 
 
 @app.get("/api/courses/{cid}/material")
@@ -465,14 +480,16 @@ def material_graphs(cid: int, u=Depends(user)):
         material = course_material(documents)
         refs = {
             (ref["document_id"], ref["chunk"])
-            for node in material["knowledge"]["nodes"] for ref in node["sources"]
+            for node in [*material["knowledge"]["nodes"], *material["knowledge"]["edges"]] for ref in node["sources"]
         }
         material["sources"] = [
             {"document_id": doc["id"], "document": doc["name"], "chunk": index, **{
-                key: part[key] for key in ("section", "snippet")
+                key: part[key] for key in ("section", "snippet", "url", "source_sha256") if key in part
             }}
             for doc in documents for index, part in enumerate(doc["chunks"], 1) if (doc["id"], index) in refs
         ]
+        material["generation_metrics"] = [{"document_id": doc["id"], **doc["material"]["metrics"]}
+            for doc in documents if doc.get("material", {}).get("metrics")]
     return ok(material)
 
 
@@ -1145,6 +1162,9 @@ def block_help(cid: int, block_id: str, p: BlockHelp, u=Depends(user)):
             get(c, u, "studio_card", p.code_card_id, cid)
         turn["id"] = put(c, u, "activity", {"action": "block_help", "block_id": block_id, "mode": mode,
                                              "quoted": p.source_index is not None or code_quote is not None, "turn": turn,
+                                             "assessment_status": evaluation["data"].get("assessment_status", "no_evidence"),
+                                             "assessment_targets": [candidate["id"] for candidate in candidates],
+                                             "target_assessments": evaluation["data"].get("target_assessments", []),
                                              "observations": evaluation["data"]["observations"]}, cid)
         save_profile(c, u, cid)
     return ok(turn)
@@ -1306,10 +1326,11 @@ def assessment_candidates(documents, text, refs, block=None):
         candidates = concepts
     by_document = {doc["id"]: doc for doc in documents}
     result = []
-    for node in list({node["id"]: node for node in candidates}.values())[:6]:
+    for node in list({node["id"]: node for node in candidates}.values()):
         sources = concept_sources(node, by_document, lambda ref: has_learning_content(ref, is_heading_fragment))[:2]
         if sources:
-            result.append({**node, "refs": sources, **({"relationship": linked[node["id"]]}
+            result.append({**node, "refs": sources, "allow_implicit": node["id"] == target,
+                           **({"relationship": linked[node["id"]]}
                            if node["id"] in linked else {})})
     return result
 
@@ -1326,6 +1347,9 @@ def dialogue(result, request):
                                  request["context"].get("history", [])[-3:])
     result["agent_trace"] += evaluation["trace"]
     result["observations"] = evaluation["data"]["observations"]
+    result["assessment_status"] = evaluation["data"].get("assessment_status", "no_evidence")
+    result["assessment_targets"] = [candidate["id"] for candidate in request.get("candidates", [])]
+    result["target_assessments"] = evaluation["data"].get("target_assessments", [])
     return ("课外拓展（未由课程资料核验）\n" if request["mode"] == "open" else "") + run["data"]["response"]
 
 def persist(cid,sid,u,result,text):
@@ -1469,7 +1493,7 @@ def create_exercise(p, u, unit_refs=None):
     if lesson:
         result["lesson_id"] = lesson["id"]
     if p.format=="objective":
-        candidate=objective(refs,p.version)
+        candidate=objective(refs,p.version,concept)
         if not candidate:
             fail(422,"资料缺少可用于核对的完整陈述")
         result.update(candidate)
@@ -1502,11 +1526,14 @@ def submit(eid:int,p:Input,u=Depends(user)):
             fail(422,"请选择一个答案")
         score=100 if int(q)==exercise["key"] else 0
         grading="objective"
-        feedback="判断正确。请核对课程原文。" if score else "判断有误。请查看指定来源并核对原文。"
+        feedback=("来源判断正确。" if score else "来源判断有误。") + "本题仅核对原文，不计入概念掌握度。"
     else:
         feedback=generate("对照课程资料，从清晰、准确、精确、相关、深度、广度、逻辑、重要性、公平九维提供形成性反馈。给出亮点、改进处和自查活动，不输出未经复核的分数",{"exercise":exercise,"answer":q})
     result={"exercise_id":eid,"answer":q,"topic":exercise["topic"],"concept_id":exercise.get("concept_id"),
-            "score":score,"grading":grading,"citations":exercise["refs"],"feedback":feedback or "已保存作答。请对照原文核查理由和适用条件；开放题需人工复核。","scaffold":FRAMES.get(p.scaffold,"")}
+            "score":score,"grading":grading,"citations":exercise["refs"],
+            "evidence_kind": exercise.get("evidence_kind", "source_lookup" if grading == "objective" else "explanation"),
+            "mastery_eligible": exercise.get("mastery_eligible", grading == "formative"),
+            "feedback":feedback or "已保存作答。请对照原文核查理由和适用条件；开放题需人工复核。","scaffold":FRAMES.get(p.scaffold,"")}
     if assessment is not None:
         result["assessment"] = assessment
     with db() as c:
@@ -1815,6 +1842,9 @@ def replan(gid: int, u=Depends(user)):
 
 from .guided_api import install_guided_api
 install_guided_api(app, globals())
+from .online_api import install_research_api
+import sys
+install_research_api(sys.modules[__name__])
 
 if __name__=="__main__":
     import uvicorn
