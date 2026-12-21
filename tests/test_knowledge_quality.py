@@ -1,7 +1,7 @@
 import pytest
 
 from app.course_material import Knowledge, Design, build_knowledge, build_teaching_plan, course_material
-from app.knowledge_quality import VOCABULARY, refine_knowledge, vocabulary_key
+from app.knowledge_quality import QUALITY_VERSION, VOCABULARY, refine_knowledge, vocabulary_key
 from app.learning import graph
 from app.guided_learning import make_sections
 from app.agents import run_workflow
@@ -150,3 +150,45 @@ def test_missing_lesson_gets_a_source_grounded_diagnostic_not_a_dropped_concept(
     assert len(material["plan"]["nodes"]) == 2
     assert material["plan"]["nodes"][-1]["origin"] == "source_grounded_supplement"
     assert {edge["to"] for edge in material["plan"]["edges"] if edge["type"] == "teaches"} == {"a", "b"}
+
+
+def versioned_document(identifier, version):
+    concept_id = 'concept:' + str(identifier)
+    lesson_id = 'lesson:' + str(identifier)
+    report = {'version': version, 'status': 'validated'} if version is not None else {}
+    return {'id': identifier, 'name': '课程资料' + str(identifier), 'material': {'status': 'ready',
+        'knowledge': {'nodes': [{'id': concept_id, 'label': '知识点' + str(identifier), 'aliases': [],
+            'summary': '知识定义', 'sources': [{'document_id': identifier, 'chunk': 1}]}], 'edges': [], 'quality': report},
+        'plan': {'nodes': [{'id': lesson_id}], 'edges': [{'from': lesson_id, 'to': concept_id, 'type': 'teaches'}]},
+        'advice': []}}
+
+
+@pytest.mark.parametrize('versions, expected', [([QUALITY_VERSION], 'validated'),
+    ([QUALITY_VERSION - 1], 'legacy'), ([None], 'legacy'),
+    ([QUALITY_VERSION - 1, QUALITY_VERSION], 'mixed_versions'),
+    ([QUALITY_VERSION, QUALITY_VERSION - 1], 'mixed_versions')])
+def test_graph_quality_versions_are_scoped_to_source_documents(versions, expected):
+    from copy import deepcopy
+    documents = [versioned_document(index, version) for index, version in enumerate(versions, 1)]
+    original = deepcopy(documents)
+    result = course_material(documents)
+    quality = result['knowledge']['quality']
+    assert quality['status'] == expected
+    assert len(result['knowledge']['nodes']) == len(documents)
+    assert len(result['plan']['nodes']) == len(documents)
+    assert [report['name'] for report in quality['documents']] == [document['name'] for document in documents]
+    assert documents == original
+    if expected == 'mixed_versions':
+        old_name = next(document['name'] for document in documents
+            if document['material']['knowledge']['quality']['version'] < QUALITY_VERSION)
+        assert any(old_name in correction and '不表示新图谱生成失败' in correction for correction in quality['corrections'])
+
+
+@pytest.mark.parametrize('failure, expected', [('gaps', 'needs_material'), ('unresolved_issues', 'needs_review')])
+def test_mixed_version_reporting_does_not_hide_quality_failures(failure, expected):
+    documents = [versioned_document(1, QUALITY_VERSION - 1), versioned_document(2, QUALITY_VERSION)]
+    documents[1]['material']['knowledge']['quality'][failure] = ([{'concept': '缺失概念', 'required_by': '目标知识'}]
+        if failure == 'gaps' else [{'type': 'invalid_relation'}])
+    result = course_material(documents)
+    assert result['knowledge']['quality']['status'] == expected
+    assert result['plan']['nodes'] == []

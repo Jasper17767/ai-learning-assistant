@@ -91,6 +91,20 @@ def main():
                 checks['existing_course_id'] = course_id
                 checks['nodes'] = node_count
                 checks['default_prerequisite_edges'] = edge_count
+                quality_response = page.request.get(base + f'/api/courses/{course_id}/material',
+                    headers={'Authorization': 'Bearer ' + token})
+                quality = quality_response.json()['data']['knowledge']['quality']
+                reports = quality.get('documents', [])
+                old_reports = [report for report in reports if (report.get('version') or 0) < quality['version']]
+                if old_reports and len(old_reports) < len(reports) and quality['status'] == 'mixed_versions':
+                    alert = panel.locator('.kg-alert')
+                    assert '课程合并图谱' in alert.inner_text()
+                    assert '这是旧版图谱' not in alert.inner_text()
+                    assert all(report['name'] in alert.inner_text() for report in old_reports)
+                    checks['mixed_version_warning_scoped_to_historical_documents'] = True
+                    checks['document_versions'] = [{key: report.get(key) for key in ('document_id', 'name', 'version', 'status')}
+                        for report in reports]
+                    page.screenshot(path=str(artifacts / 'mixed_version_scope_desktop.png'), full_page=True)
                 before = panel.locator('.kg-node rect').evaluate_all('(elements)=>elements.map(element=>[element.getAttribute("x"),element.getAttribute("y")])')
                 panel.get_by_role('button', name='学生画像', exact=True).click()
                 after = panel.locator('.kg-node rect').evaluate_all('(elements)=>elements.map(element=>[element.getAttribute("x"),element.getAttribute("y")])')

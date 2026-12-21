@@ -200,8 +200,63 @@ def main():
                 page.keyboard.press('Escape')
                 assert page.locator('.guided-create').count() == 0
                 assert not errors, errors
+                page.locator('.guided-project-switch').click()
+                assert page.get_by_role('button', name='新建学习对话', exact=True).count() == 1
+                assert page.locator('.guided-project-menu').get_by_role('button', name='新建学习对话', exact=True).count() == 0
+                page.locator('.guided-project-switch').click()
+                page.locator('.guided-index-footer').get_by_role('button', name='资料与图谱', exact=True).click()
+                page.get_by_role('dialog', name='学习目标与课程资料', exact=True).wait_for()
+                assert page.locator('.guided-create').count() == 0
+                page.get_by_role('dialog', name='学习目标与课程资料', exact=True).get_by_role('button', name='关闭', exact=True).click()
+                auth_headers = {'Authorization': 'Bearer ' + token}
+                session_response = page.request.get(base + f'/api/courses/{cid}/sessions', headers=auth_headers)
+                test_sid = next(item['id'] for item in reversed(session_response.json()['data']) if item.get('guided'))
+                state_url = base + f'/api/sessions/{test_sid}/learning-state'
+                before_delete = page.request.get(state_url, headers=auth_headers).json()['data']
+                active_section = before_delete['active_section']
+                section_title = next(section['title'] for section in before_delete['sections'] if section['id'] == active_section)
+                assert any(turn['section_id'] == active_section for turn in before_delete['turns'])
+                delete_button = page.get_by_role('button', name='删除“' + section_title + '”的对话记录', exact=True)
+                assert delete_button.is_enabled()
+                delete_button.click()
+                page.locator('.guided-delete-modal[open]').wait_for()
+                assert '学习路径、完成进度' in page.locator('.guided-delete-modal').inner_text()
+                page.locator('.guided-delete-modal').get_by_role('button', name='取消', exact=True).click()
+                assert page.request.get(state_url, headers=auth_headers).json()['data']['turns'] == before_delete['turns']
+                delete_button.click()
+                if args.artifacts:
+                    assert page.get_by_role('button', name='确认删除对话记录', exact=True).evaluate('(button)=>getComputedStyle(button).color') == 'rgb(255, 255, 255)'
+                    page.screenshot(path=str(args.artifacts / 'section_delete_confirmation_mobile.png'), full_page=True)
+                with page.expect_response(lambda response: response.request.method == 'DELETE' and '/sections/' in response.url) as deletion:
+                    page.get_by_role('button', name='确认删除对话记录', exact=True).click()
+                assert deletion.value.status == 200
+                page.locator('.guided-delete-modal[open]').wait_for(state='hidden')
+                after_delete = page.request.get(state_url, headers=auth_headers).json()['data']
+                assert not any(turn['section_id'] == active_section for turn in after_delete['turns'])
+                assert after_delete['turns'] == [turn for turn in before_delete['turns'] if turn['section_id'] != active_section]
+                for key in ('sections', 'completed', 'evidence', 'files', 'active_section', 'workspace_version'):
+                    assert after_delete[key] == before_delete[key], key
+                assert delete_button.is_disabled()
+                page.once('dialog', lambda dialog: dialog.accept())
+                page.reload(wait_until='networkidle')
+                page.locator('.guided-mobile').get_by_role('button', name='目录', exact=True).click()
+                assert page.get_by_role('button', name='删除“' + section_title + '”的对话记录', exact=True).is_disabled()
+                assert page.request.get(state_url, headers=auth_headers).json()['data']['turns'] == after_delete['turns']
+                assert page.locator('.guided-section-row').count() == len(before_delete['sections'])
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                if args.artifacts:
+                    page.screenshot(path=str(args.artifacts / 'section_history_deleted_mobile.png'), full_page=True)
+                    page.set_viewport_size({'width': 1500, 'height': 1000})
+                    page.screenshot(path=str(args.artifacts / 'section_history_deleted_desktop.png'), full_page=True)
+                    (args.artifacts / 'dialogue_deletion_checks.json').write_text(json.dumps({
+                        'passed': True, 'cancel_preserves_history': True, 'delete_persists_after_reload': True,
+                        'section_progress_evidence_files_preserved': True, 'delete_does_not_activate_section': True,
+                        'duplicate_new_dialogue_removed': True, 'sources_and_new_dialogue_have_distinct_roles': True,
+                        'no_horizontal_overflow': True, 'browser_errors': errors,
+                    }, ensure_ascii=False, indent=2), encoding='utf-8')
+                assert not errors, errors
                 browser.close()
-                print('Browser checks passed: real project plan, conversation file actions, project review feedback, selection attachment, live API creation/send/retry, modal focus, resize, safe text, file editing/save/reload, snapshot diagnostics and tablet/mobile draft recovery.')
+                print('Browser checks passed: project workflow, desktop/mobile draft recovery, section history deletion and cancellation, preserved learning state, deletion persistence, and distinct source/dialogue entries.')
         finally:
             process.terminate()
             process.wait(timeout=10)

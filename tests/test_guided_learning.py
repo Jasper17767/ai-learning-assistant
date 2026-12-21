@@ -103,6 +103,46 @@ def test_evidence_unlock_downward_scores_and_idempotency(project, monkeypatch):
     assert next(n for n in profile['nodes'] if n.get('concept_id') == 'concept:classification')['mastery'] < 90
 
 
+def test_delete_section_history_preserves_evidence_progress_files_and_other_projects(project, monkeypatch):
+    client, headers, other, call, cid, sid, state, create = project
+    monkeypatch.setattr(main, 'agent_model', lambda: tutor())
+    state = post_turn(call, sid, state, '输入图像，独立评价分类模型。', 'delete-answer-1')
+    state = post_turn(call, sid, state, '训练集不能替代测试集评价泛化能力。', 'delete-answer-2')
+    state = call('POST', f'/sessions/{sid}/files', json={'path': 'model.py', 'content': 'print(1)'})
+    other_sid, other_state = create('另一个项目')
+    other_state = post_turn(call, other_sid, other_state, '分类根据特征预测标签。', 'other-answer-1')
+    endpoint = f'/sessions/{sid}/sections/lesson:1/messages'
+    for auth, path, version, expected in [(other, endpoint, state['version'], 404),
+            (headers, endpoint, state['version'] - 1, 409),
+            (headers, f'/sessions/{sid}/sections/missing/messages', state['version'], 404)]:
+        response = client.request('DELETE', '/api' + path, headers=auth, json={'version': version})
+        assert response.status_code == expected
+    assert call('GET', f'/sessions/{sid}/learning-state')['turns'] == state['turns']
+    graph = call('GET', f'/graphs/profile/{cid}')
+    deleted = call('DELETE', endpoint, json={'version': state['version']})
+    assert deleted['turns'] == [] and deleted['version'] == state['version'] + 1
+    for key in ('evidence', 'completed', 'sections', 'files', 'workspace_version', 'active_section'):
+        assert deleted[key] == state[key]
+    assert call('GET', f'/graphs/profile/{cid}') == graph
+    assert call('GET', f'/sessions/{other_sid}/learning-state')['turns'] == other_state['turns']
+    assert call('GET', f'/sessions/{sid}/learning-state')['turns'] == []
+    assert call('DELETE', endpoint, json={'version': deleted['version']})['version'] == deleted['version']
+
+
+def test_delete_section_history_rejects_inflight_tutoring(project):
+    import time
+    client, headers, _, call, cid, sid, state, _ = project
+    with main.db() as connection:
+        uid = connection.execute('SELECT id FROM users WHERE name=?', ('project-student',)).fetchone()['id']
+        run = next(item for item in main.items(connection, uid, 'learning_run', cid) if item['session_id'] == sid)
+        run['pending'] = {'request_id': 'inflight-request', 'started': time.time()}
+        main.update_body(connection, uid, run['id'], run)
+    response = client.request('DELETE', f'/api/sessions/{sid}/sections/lesson:1/messages',
+                              headers=headers, json={'version': state['version']})
+    assert response.status_code == 409
+    assert call('GET', f'/sessions/{sid}/learning-state')['version'] == state['version']
+
+
 def test_workspace_isolation_versions_snapshots_and_simulation(project, monkeypatch):
     client, headers, other, call, _, sid, state, create = project
     base = f'/sessions/{sid}'

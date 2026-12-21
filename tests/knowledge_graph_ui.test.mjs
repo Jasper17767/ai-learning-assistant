@@ -110,6 +110,30 @@ test('rule-inferred relations are labelled without claiming expert verification'
   assert.match(relationOrigin({sources: [{document_id: 1, chunk: 1}]}), /需结合原文审阅/);
 });
 
+test('mixed graph version warning identifies historical sources without marking a new graph as old', () => {
+  const material = {knowledge: {quality: {version: 7, status: 'mixed_versions', documents: [
+    {document_id: 1, name: '原有教程.md', version: 6, status: 'validated'},
+    {document_id: 2, name: '新联网课程', version: 7, status: 'validated'},
+  ]}}};
+  const messages = qualityMessages(material);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].text, /课程合并图谱/);
+  assert.match(messages[0].text, /《原有教程.md》（规则 v6）/);
+  assert.match(messages[0].text, /不表示新图谱生成失败/);
+  assert.doesNotMatch(messages[0].text, /这是旧版图谱/);
+  material.knowledge.quality.status = 'legacy';
+  assert.match(qualityMessages(material)[0].text, /课程合并图谱/);
+});
+
+test('current-only graphs have no legacy warning and missing versions are explicitly uncertain', () => {
+  assert.deepEqual(qualityMessages({knowledge: {quality: {version: 7, status: 'validated',
+    documents: [{document_id: 2, name: '新联网课程', version: 7, status: 'validated'}]}}}), []);
+  const messages = qualityMessages({knowledge: {quality: {version: 7, status: 'legacy',
+    documents: [{document_id: 1}]}}}, [{id: 1, name: '缺少版本的资料'}]);
+  assert.match(messages[0].text, /《缺少版本的资料》（未记录校验版本）/);
+  assert.match(messages[0].text, /尚未按当前规则 v7 复核/);
+});
+
 test('source buttons resolve existing citations and do not invent missing text', () => {
   const context = instance({material: {sources: [{document_id: 2, chunk: 3, snippet: 'actual source'}]}});
   assert.equal(context.refs([{document_id: 2, chunk: 3}])[0].snippet, 'actual source');

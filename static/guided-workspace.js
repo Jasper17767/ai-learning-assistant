@@ -48,7 +48,7 @@ export const GuidedWorkspace = {
   data: () => ({sessions: [], documents: [], sid: 0, state: null, legacy: [], legacyMode: false,
     busy: false, error: '', notice: '', pane: 'dialogue', creating: false, title: '', goal: '', selectedDocs: [],
     input: '', drafts: {}, selectedFile: 0, entry: '', simulationInput: '', attached: null, simulation: null,
-    pendingRequest: null, fileName: '', sending: false,
+    pendingRequest: null, fileName: '', sending: false, deleteSection: null,
     collapsed: false, treeHidden: false, view: 'split', simulationOpen: false, optionsOpen: false,
     moreOpen: false, pickerOpen: false, selectedSources: [], cursor: {line: 1, column: 1},
     filePositions: {}, followLatest: true, split: 52, dragging: false, selectionAttachment: null, reviewReturn: false}),
@@ -130,7 +130,34 @@ export const GuidedWorkspace = {
       if (!event.target.closest('.guided-more-anchor')) this.moreOpen = false;
       if (!event.target.closest('.guided-project-menu,.guided-project-heading')) this.pickerOpen = false;
     },
-    openCreate() { this.creating = true; this.pickerOpen = false; this.openDialog('createDialog'); this.perform(this.refreshList); },
+    openCreate() {
+      this.pickerOpen = false;
+      return this.perform(async () => {
+        await this.refreshList();
+        if (!this.documents.length) {
+          this.$emit('documents');
+          this.notice = '先填写学习目标，自动准备资料与图谱，再创建学习对话。';
+          return;
+        }
+        this.creating = true; this.openDialog('createDialog');
+      });
+    },
+    sectionHasHistory(section) { return (this.state?.turns || []).some(turn => turn.section_id === section.id); },
+    requestDeleteSection(section) {
+      if (this.busy || this.pendingRequest || !this.sectionHasHistory(section)) return;
+      this.error = '';
+      this.deleteSection = {id:section.id, title:section.title, sessionId:this.sid, version:this.state.version};
+      this.openDialog('deleteSectionDialog');
+    },
+    async deleteSectionHistory() {
+      const target = this.deleteSection;
+      if (!target || this.pendingRequest) throw Error('请先处理待重试的请求，再删除对话记录。');
+      const value = await this.api('/sessions/' + target.sessionId + '/sections/' + encodeURIComponent(target.id) + '/messages',
+        'DELETE', {version:target.version});
+      if (this.sid === target.sessionId) this.apply(value);
+      this.$refs.deleteSectionDialog.close(); this.deleteSection = null;
+      this.notice = '已删除“' + target.title + '”的对话记录。学习路径、进度、已核验学习证据与代码保留。';
+    },
     closeCreate() { this.$refs.createDialog?.close(); this.creating = false; },
     showSources(refs) { this.selectedSources = refs || []; this.openDialog('sourceDialog'); },
     showScore() { this.openDialog('scoreDialog'); },
@@ -420,20 +447,22 @@ export const GuidedWorkspace = {
         </div>
         <div v-if="pickerOpen" class="guided-project-menu">
           <p class="guided-muted">当前课程的学习项目</p><button v-for="s in sessions.filter(s=>s.guided)" :key="s.id" :disabled="busy" :class="{'is-selected':sid===s.id}" @click="perform(()=>choose(s.id))">{{s.title}}<work-icon v-if="sid===s.id" name="check"/></button>
-          <button :disabled="busy" @click="openCreate"><work-icon name="plus"/>新建学习对话</button>
         </div>
         <div class="guided-index-content">
           <button class="guided-new" :disabled="busy" @click="openCreate"><work-icon name="plus"/>新建学习对话</button>
           <div class="guided-section-label"><span>学习路径</span><small>{{state?.sections.length ? activeIndex+' / '+state.sections.length : '待开始'}}</small></div>
           <div class="guided-lessons">
             <p v-if="!sid" class="guided-muted">填写学习目标，自动搜集课程资料后开始学习。</p>
-            <button v-for="(s,i) in state?.sections || []" :key="s.id" class="guided-section" :class="{'is-selected':state.active_section===s.id,'is-done':s.status==='done','is-locked':s.status==='locked'}" :disabled="busy || s.status==='locked'" :aria-current="state.active_section===s.id?'step':null" @click="perform(()=>activate(s))">
+            <div v-for="(s,i) in state?.sections || []" :key="s.id" class="guided-section-row">
+            <button class="guided-section" :class="{'is-selected':state.active_section===s.id,'is-done':s.status==='done','is-locked':s.status==='locked'}" :disabled="busy || s.status==='locked'" :aria-current="state.active_section===s.id?'step':null" @click="perform(()=>activate(s))">
               <span class="guided-step-number"><work-icon v-if="s.status==='done'" name="check"/><work-icon v-else-if="s.status==='locked'" name="lock"/><template v-else>{{String(i+1).padStart(2,'0')}}</template></span>
               <span class="guided-step-title">{{s.title}}<small>{{s.needs_review?'建议复习':s.status==='done'?'已完成':s.status==='locked'?'待解锁':state.active_section===s.id?(s.coverage?'学习中 · 掌握度 '+s.score+'/100':'学习中 · 待诊断'):'可学习'}}</small><span v-if="state.active_section===s.id && s.coverage" class="guided-step-meter"><i :style="{width:s.score+'%'}"></i></span></span>
             </button>
+            <button class="guided-section-delete" :disabled="busy || !!pendingRequest || !sectionHasHistory(s)" :aria-label="'删除“'+s.title+'”的对话记录'" :title="pendingRequest?'请先处理待重试请求':sectionHasHistory(s)?'删除本节对话记录':'本节暂无对话记录'" @click.stop="requestDeleteSection(s)"><work-icon name="close"/></button>
+            </div>
           </div>
           <div class="guided-index-footer"><div v-if="state?.sections.length" class="guided-overall"><div><span>本次学习进度</span><span>{{completedCount}} / {{state.sections.length}} 小节</span></div><div class="guided-overall-meter"><i :style="{width:100*completedCount/state.sections.length+'%'}"></i></div></div>
-            <button @click="openDialog('historyDialog')"><work-icon name="history"/>历史学习记录</button><button :disabled="busy" @click="perform(refresh)"><work-icon name="refresh"/>刷新学习状态</button><button @click="$emit('documents')"><work-icon name="book"/>课程资料</button><p>每一步理解，都会让项目更进一步。</p>
+            <button @click="openDialog('historyDialog')"><work-icon name="history"/>历史学习记录</button><button :disabled="busy" @click="perform(refresh)"><work-icon name="refresh"/>刷新学习状态</button><button title="搜集课程资料、生成图谱与查看来源" @click="$emit('documents')"><work-icon name="book"/>资料与图谱</button><p>每一步理解，都会让项目更进一步。</p>
           </div>
         </div>
       </aside>
@@ -499,6 +528,7 @@ export const GuidedWorkspace = {
         <div v-else class="guided-editor-empty"><work-icon name="code"/><p>让想法在代码中成形</p><small>选择项目学习对话后，在这里编辑完整 Python 文件。</small></div>
       </aside>
     </div>
+    <dialog ref="deleteSectionDialog" class="guided-modal guided-delete-modal" aria-labelledby="guided-delete-title" @close="deleteSection=null"><form @submit.prevent="perform(deleteSectionHistory)"><h2 id="guided-delete-title">删除本节对话记录？</h2><p>将删除“{{deleteSection?.title}}”中已保存的提问和回复，删除后无法恢复。</p><p class="guided-muted">本操作只清理对话记录；学习路径、完成进度、用于掌握度评价的已核验学习证据和代码文件继续保留。</p><p v-if="error" class="guided-modal-error" role="alert">{{error}}</p><footer><button type="button" :disabled="busy" @click="$refs.deleteSectionDialog.close()">取消</button><button class="guided-delete-confirm" :disabled="busy">{{busy?'正在删除…':'确认删除对话记录'}}</button></footer></form></dialog>
     <teleport to="#workspace-layout-controls"><nav class="guided-view-switch" aria-label="布局模式"><button v-for="(label,key) in {split:'并排视图',dialogue:'专注对话',code:'专注代码'}" :key="key" :aria-label="label" :title="label" :aria-pressed="view===key" @click="setView(key)"><work-icon :name="key==='split'?'panel':key==='code'?'code':'chat'"/></button></nav></teleport>
     <dialog ref="projectDialog" class="guided-modal guided-project-modal"><header><div><span class="guided-eyebrow">完成知识学习，也完成完整项目代码</span><h2>项目要求与实现任务</h2></div><button class="guided-icon" aria-label="关闭项目要求" @click="$refs.projectDialog.close()"><work-icon name="close"/></button></header><template v-if="state?.blueprint"><p>{{state.blueprint.deliverable}}</p><div class="guided-project-outcomes"><span>代码实现：{{state.project_status.code_complete?'完整项目检查通过':'待完成 / 待集成检查'}}</span><span>知识掌握：{{state.project_status.knowledge_complete?'小节已完成':'学习中'}}</span><span>真实运行：待验证</span></div><article v-for="task in state.tasks" :key="task.id" class="guided-project-task"><header><strong>{{task.title}}</strong><small>{{taskLabel(task.status)}}</small></header><p>{{task.objective}}</p><small>建议文件：{{task.current_path}} {{task.symbol?' · '+task.symbol:''}}</small><ol><li v-for="(r,i) in task.requirements" :key="i">{{r}}</li></ol><p class="guided-muted">理解验证：{{task.explanation}}</p><div class="guided-workspace-actions"><button :disabled="busy || !task.prerequisite_met || state.sections.find(s=>s.id===task.section_id)?.status==='locked'" @click="perform(()=>chooseTask(task))">进入此任务</button><button :disabled="busy || !!pendingRequest || !task.prerequisite_met || state.sections.find(s=>s.id===task.section_id)?.status==='locked'" @click="$refs.projectDialog.close();perform(()=>checkWork(task.id))">提交检查</button></div></article><p class="guided-muted">文件名和符号允许等价实现；检查依据是实际代码。代码评审不代表真实训练达标。</p><p v-if="error" class="guided-modal-error">{{error}}</p><footer><button :disabled="busy || !!pendingRequest" class="guided-primary" @click="$refs.projectDialog.close();perform(()=>checkWork(null,true))">检查整个项目</button></footer></template></dialog>
     <dialog ref="fileDialog" class="guided-modal guided-file-modal"><form @submit.prevent="perform(newFile)"><h2>新建 Python 文件</h2><p>在项目中逐步补齐你的实现。</p><label for="python-name">Python 相对路径</label><input id="python-name" v-model="fileName" required placeholder="model.py 或 utils/data.py" maxlength="180"><p v-if="error" class="guided-modal-error" role="alert">{{error}}</p><footer><button type="button" @click="$refs.fileDialog.close()">取消</button><button class="guided-primary" :disabled="busy || !fileName.trim()">创建</button></footer></form></dialog>

@@ -265,6 +265,24 @@ def install_guided_api(app, repo):
             save(c, u, run)
             return repo["ok"](state(c, u, run, cid))
 
+    @app.delete("/api/sessions/{sid}/sections/{section_id}/messages")
+    def delete_section_messages(sid: int, section_id: str, p: TaskActivation, u=Depends(auth)):
+        with repo["db"]() as c:
+            run, cid = load(c, u, sid, True)
+            idle(run)
+            if run["version"] != p.version:
+                fail(409, "学习状态已更新，请刷新后重新确认删除")
+            if not any(section["id"] == section_id for section in run.get("sections", [])):
+                fail(404, "当前项目中没有该小节")
+            turns = [turn for turn in rows(c, u, "guided_turn", cid, sid) if turn["section_id"] == section_id]
+            for turn in turns:
+                c.execute("DELETE FROM items WHERE id=? AND uid=? AND course=? AND kind='guided_turn'",
+                          (turn["id"], u, cid))
+            if turns:
+                run["version"] += 1
+                save(c, u, run)
+            return repo["ok"](state(c, u, run, cid))
+
     @app.post("/api/sessions/{sid}/project-plan")
     def prepare_plan(sid: int, p: TaskActivation, u=Depends(auth)):
         """Upgrade an existing learning instance without resetting files or history."""

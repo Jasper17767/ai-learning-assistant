@@ -76,3 +76,39 @@ test('selection attachment cannot silently read an edited version', async () => 
   }), /版本已变化/);
   assert.equal(sent,false);
 });
+
+test('section history deletion uses the confirmed session and version and applies only after success', async () => {
+  let submitted, closed=false, result;
+  const target={sessionId:7,id:'lesson:1',title:'卷积层',version:12};
+  const context={sid:7,deleteSection:target,pendingRequest:null,
+    api:async (...args)=>{submitted=args;return {turns:[],version:13};},
+    apply:value=>{result=value;},$refs:{deleteSectionDialog:{close(){closed=true;}}}};
+  await GuidedWorkspace.methods.deleteSectionHistory.call(context);
+  assert.deepEqual(submitted,['/sessions/7/sections/lesson%3A1/messages','DELETE',{version:12}]);
+  assert.equal(result.version,13);assert.equal(closed,true);assert.equal(context.deleteSection,null);
+  context.deleteSection=target;context.api=async()=>{throw Error('状态已更新');};closed=false;
+  await assert.rejects(GuidedWorkspace.methods.deleteSectionHistory.call(context),/状态已更新/);
+  assert.equal(context.deleteSection,target);assert.equal(closed,false);
+});
+
+test('deletion cannot discard a pending request and no-history sections cannot open confirmation', () => {
+  let opened=false;
+  const context={busy:false,pendingRequest:{request_id:'retry'},state:{version:2,turns:[]},
+    sectionHasHistory:()=>true,openDialog:()=>{opened=true;}};
+  GuidedWorkspace.methods.requestDeleteSection.call(context,{id:'lesson:1'});
+  assert.equal(opened,false);
+  context.pendingRequest=null;context.sectionHasHistory=()=>false;
+  GuidedWorkspace.methods.requestDeleteSection.call(context,{id:'lesson:1'});
+  assert.equal(opened,false);
+});
+
+test('new learning dialogue sends an empty course to goal and source preparation', async () => {
+  const events=[];
+  const context={documents:[],creating:false,perform:async fn=>fn(),refreshList:async()=>{},
+    $emit:event=>events.push(event),openDialog:name=>events.push(name)};
+  await GuidedWorkspace.methods.openCreate.call(context);
+  assert.deepEqual(events,['documents']);assert.equal(context.creating,false);
+  context.documents=[{id:1}];events.length=0;
+  await GuidedWorkspace.methods.openCreate.call(context);
+  assert.deepEqual(events,['createDialog']);assert.equal(context.creating,true);
+});

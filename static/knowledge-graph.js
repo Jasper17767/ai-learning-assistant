@@ -114,7 +114,20 @@ export function qualityMessages(material, documents = []) {
   const add = (text, severe = false) => messages.push({text, severe});
   if (quality.status === 'needs_review') add('图谱待审阅：部分关系或教案存在冲突；学习卡片可能已暂停发布。', true);
   if (quality.status === 'needs_material') add('基础资料不完整，请补充缺失概念后重新构建。');
-  if (quality.status === 'legacy') add('这是旧版图谱，建议在课程资料中重新构建。');
+  const reports = quality.documents || [];
+  const legacy = quality.version ? reports.filter(report => (report.version || 0) < quality.version) : [];
+  const current = reports.filter(report => !legacy.includes(report));
+  if (legacy.length) {
+    const names = legacy.map(report => {
+      const name = report.name || documents.find(document => document.id === report.document_id)?.name || '资料 #' + report.document_id;
+      return '《' + name + '》（' + (report.version ? '规则 v' + report.version : '未记录校验版本') + '）';
+    }).join('、');
+    add((current.length ? '当前显示的是课程合并图谱：包含 ' + current.length + ' 份使用当前或更新规则的资料，以及 ' + legacy.length + ' 份历史规则资料。' :
+      '当前显示的 ' + legacy.length + ' 份资料尚未按当前规则 v' + quality.version + ' 复核。') +
+      '需复核的资料：' + names + '。版本提示仅针对这些历史资料，不表示新图谱生成失败。');
+  } else if (quality.status === 'legacy' || quality.status === 'mixed_versions') {
+    add('部分图谱缺少当前校验规则的记录，请在资料与图谱中核对各份资料；这不表示新图谱生成失败。');
+  }
   for (const issue of quality.unresolved_issues || []) {
     const label = issue.type === 'generation_failed' ? '图谱生成失败，请在课程资料中查看错误并重试。' :
       '待审阅：' + [issue.type, issue.concept || issue.from || issue.alias, issue.to].filter(Boolean).join(' · ');

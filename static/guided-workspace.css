@@ -45,6 +45,14 @@
 .guided-section-label {display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--g-muted);padding:0 9px;margin-bottom:14px}
 .guided-section-label small {font-size:10px;font-family:Consolas,monospace}
 .guided-lessons {overflow-y:auto;flex:1;min-height:0;scrollbar-width:thin}
+.guided-section-row {display:flex;align-items:flex-start;gap:2px}
+.guided-section-row .guided-section {flex:1;min-width:0;width:auto}
+.guided-section-row .guided-step-title {min-width:0;flex:1}
+.guided-workspace .guided-section-delete {width:36px;height:40px;flex-shrink:0;padding:8px;margin-top:7px;color:var(--g-secondary)}
+.guided-workspace .guided-section-delete:hover:not(:disabled) {background:#fff0ef;color:#b43b32}
+.guided-section-delete svg {width:16px;height:16px}
+.guided-workspace .guided-modal button.guided-delete-confirm {background:#b43b32;color:white}
+.guided-workspace .guided-delete-confirm:hover:not(:disabled) {background:#963129}
 .guided-section {width:100%;text-align:left;justify-content:flex-start!important;align-items:flex-start!important;padding:12px 9px!important;gap:11px!important;margin-bottom:5px;min-height:51px}
 .guided-section.is-selected {background:var(--g-soft);color:var(--g-accent)}
 .guided-section.is-done {color:var(--g-secondary)}

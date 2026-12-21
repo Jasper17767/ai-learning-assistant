@@ -219,13 +219,13 @@ def course_material(documents):
         quality["gaps"].extend(report.get("gaps", []))
         quality["corrections"].extend(report.get("corrections", []))
         quality["unresolved_issues"].extend(report.get("unresolved_issues", []))
-        quality["documents"].append({"document_id":document.get("id"), **report})
+        quality["documents"].append({**report, "document_id": document.get("id"), "name": document.get("name", "")})
         if report.get("status") == "needs_review":
             quality["status"] = "needs_review"
-        if report.get("version", 0) < QUALITY_VERSION:
-            quality["corrections"].append("旧版图谱尚未经过质量审查，请重新生成")
-            if quality["status"] == "validated":
-                quality["status"] = "legacy"
+        if (report.get("version") or 0) < QUALITY_VERSION:
+            version = "v" + str(report["version"]) if report.get("version") else "未记录版本"
+            name = document.get("name") or "资料 #" + str(document.get("id"))
+            quality["corrections"].append(f"资料《{name}》的校验规则为{version}，尚未按当前规则v{QUALITY_VERSION}复核；不表示新图谱生成失败")
         for node in material["knowledge"]["nodes"]:
             if node["id"] in nodes:
                 existing = nodes[node["id"]]
@@ -284,6 +284,10 @@ def course_material(documents):
         plan = {"nodes": [], "edges": []}
     if quality["gaps"] or quality["status"] == "needs_review":
         plan = {"nodes": [], "edges": []}
+    elif quality["status"] == "validated":
+        legacy_count = sum((report.get("version") or 0) < QUALITY_VERSION for report in quality["documents"])
+        if legacy_count:
+            quality["status"] = "mixed_versions" if legacy_count < len(quality["documents"]) else "legacy"
     return {"knowledge": {"nodes": list(nodes.values()), "edges": edges, "quality": quality},
             "plan": plan, "advice": advice}
 
