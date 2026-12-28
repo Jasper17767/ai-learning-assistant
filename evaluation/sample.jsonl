@@ -1,0 +1,2 @@
+{"id":"example-01","question":"归并排序如何处理子序列？","sources":["归并排序将序列拆分，并合并已排序的子序列。"],"reference":"拆分后合并有序子序列。","answer":"拆分后合并有序子序列。","retrieved":["lesson.md#sorting"],"expected":["lesson.md#sorting"],"refused":false,"expected_refusal":false}
+{"id":"example-02","question":"光合作用包括哪些阶段？","sources":[],"reference":"课程证据不足。","answer":"当前课程资料不足以支持回答。","retrieved":[],"expected":[],"refused":true,"expected_refusal":true}

@@ -1,0 +1,2124 @@
+{
+  "sources": [
+    {
+      "name": "autograd",
+      "url": "https://raw.githubusercontent.com/pytorch/tutorials/main/beginner_source/basics/autogradqs_tutorial.py",
+      "sha256": "cdcd73aa6697ac144bab9b08dc952a08e07b207f6f4031787d9fa562a3c251c6"
+    },
+    {
+      "name": "optimization",
+      "url": "https://raw.githubusercontent.com/pytorch/tutorials/main/beginner_source/basics/optimization_tutorial.py",
+      "sha256": "ae54687a9b959fbc64375974d933089e5d705492baed6235018e2dc6899fc28a"
+    },
+    {
+      "name": "lenet",
+      "url": "https://raw.githubusercontent.com/d2l-ai/d2l-en/master/chapter_convolutional-neural-networks/lenet.md",
+      "sha256": "6dfaae50762199fa53bc5fac21ba72f53a69de576fd5bd38a93d3d3a5b7f6701"
+    },
+    {
+      "name": "dropout",
+      "url": "https://raw.githubusercontent.com/d2l-ai/d2l-en/master/chapter_multilayer-perceptrons/dropout.md",
+      "sha256": "e5fd93ac9cca9ad6a563f216df28af485ea885b07a4f8e0ce874c5045a619cd3"
+    }
+  ],
+  "metrics": {
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "model_calls": 3,
+    "prompt_tokens": 47554,
+    "completion_tokens": 14077,
+    "total_tokens": 61631,
+    "known_total_tokens": 61631,
+    "usage_complete": true,
+    "duration_ms": 52895
+  },
+  "trace": [
+    {
+      "agent": "knowledge_extractor",
+      "status": "model"
+    },
+    {
+      "agent": "lesson_designer",
+      "status": "model"
+    }
+  ],
+  "material": {
+    "knowledge": {
+      "nodes": [
+        {
+          "id": "concept:735cba720311ad67e1fe",
+          "type": "concept",
+          "label": "张量",
+          "summary": "PyTorch 中的多维数组数据结构。设置 requires_grad=True 的张量会跟踪计算历史并支持梯度计算。",
+          "kind": "concept",
+          "aliases": [
+            "张量",
+            "tensor",
+            "tensors"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 1
+            },
+            {
+              "document_id": 1,
+              "chunk": 6
+            },
+            {
+              "document_id": 1,
+              "chunk": 7
+            },
+            {
+              "document_id": 1,
+              "chunk": 9
+            }
+          ]
+        },
+        {
+          "id": "concept:d75713ed01f979eabf6b",
+          "type": "concept",
+          "label": "计算图",
+          "summary": "由 Function 对象组成的有向无环图，记录张量和执行的操作；反向传播沿图从根到叶按链式法则自动计算梯度。",
+          "kind": "concept",
+          "aliases": [
+            "DAG",
+            "computational graph"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 4
+            },
+            {
+              "document_id": 1,
+              "chunk": 7
+            },
+            {
+              "document_id": 1,
+              "chunk": 19
+            },
+            {
+              "document_id": 1,
+              "chunk": 20
+            }
+          ]
+        },
+        {
+          "id": "concept:73388a6948148df32141",
+          "type": "concept",
+          "label": "function 对象",
+          "summary": "应用于张量以构建计算图的对象，知道如何前向计算函数并在反向传播时计算导数，反向函数引用存于 grad_fn。",
+          "kind": "concept",
+          "aliases": [
+            "Function",
+            "grad_fn",
+            "Function对象",
+            "Function 对象"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 9
+            },
+            {
+              "document_id": 1,
+              "chunk": 10
+            }
+          ]
+        },
+        {
+          "id": "concept:9a4adbad63440538d006",
+          "type": "concept",
+          "label": "梯度",
+          "summary": "损失函数对参数的偏导数，指示参数调整方向；反向传播据此调整模型权重。",
+          "kind": "concept",
+          "aliases": [
+            "梯度",
+            "gradient",
+            "gradients"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 3
+            },
+            {
+              "document_id": 1,
+              "chunk": 4
+            },
+            {
+              "document_id": 1,
+              "chunk": 11
+            },
+            {
+              "document_id": 1,
+              "chunk": 12
+            }
+          ]
+        },
+        {
+          "id": "concept:4e20c7ec89c87ce49bce",
+          "type": "concept",
+          "label": "反向传播",
+          "summary": "训练神经网络最常用的算法：根据损失函数对参数的梯度来调整模型权重。",
+          "kind": "concept",
+          "aliases": [
+            "back propagation",
+            "反向传播",
+            "backpropagation",
+            "backward propagation"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 3
+            }
+          ]
+        },
+        {
+          "id": "concept:a2971da50e7c13435ecd",
+          "type": "concept",
+          "label": "梯度计算（backward）",
+          "summary": "调用 loss.backward() 计算损失对参数的导数，梯度存放在有 requires_grad=True 的叶子节点的 .grad 属性中。",
+          "kind": "concept",
+          "aliases": [
+            "loss.backward()",
+            "backward"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 11
+            },
+            {
+              "document_id": 1,
+              "chunk": 12
+            }
+          ]
+        },
+        {
+          "id": "concept:82184346cef4511239eb",
+          "type": "concept",
+          "label": "梯度累加",
+          "summary": "反向传播时 PyTorch 将计算出的梯度累加到叶子节点的 .grad 属性中，多次调用 backward 前需清零梯度。",
+          "kind": "concept",
+          "aliases": [
+            "accumulate gradients"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 24
+            }
+          ]
+        },
+        {
+          "id": "concept:2b473c20b0361e41fa44",
+          "type": "concept",
+          "label": "雅可比乘积",
+          "summary": "输出为任意张量时，PyTorch 允许计算 v^T·J 而非完整雅可比矩阵，通过给 backward 传入向量 v 实现。",
+          "kind": "concept",
+          "aliases": [
+            "Jacobian product"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 21
+            },
+            {
+              "document_id": 1,
+              "chunk": 22
+            },
+            {
+              "document_id": 1,
+              "chunk": 23
+            }
+          ]
+        },
+        {
+          "id": "concept:665ec40de42b3149eda6",
+          "type": "concept",
+          "label": "前向传播",
+          "summary": "按网络层顺序从输入计算输出的过程；前向传播同时运行操作并维护梯度函数于计算图中。",
+          "kind": "concept",
+          "aliases": [
+            "前向传播",
+            "forward propagation",
+            "forward pass"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 19
+            },
+            {
+              "document_id": 1,
+              "chunk": 81
+            }
+          ]
+        },
+        {
+          "id": "concept:9a6c5c9ea0b60333ba07",
+          "type": "concept",
+          "label": "损失函数",
+          "summary": "衡量模型输出与目标值差异的函数，训练中需最小化。常见有 MSELoss、NLLLoss、CrossEntropyLoss 等。",
+          "kind": "concept",
+          "aliases": [
+            "Loss function",
+            "loss_fn",
+            "损失函数",
+            "loss function",
+            "loss functions"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 38
+            },
+            {
+              "document_id": 1,
+              "chunk": 39
+            },
+            {
+              "document_id": 1,
+              "chunk": 40
+            }
+          ]
+        },
+        {
+          "id": "concept:f866ae5edd07bef8b4d0",
+          "type": "concept",
+          "label": "交叉熵损失",
+          "summary": "结合 LogSoftmax 与 NLLLoss 的分类损失，将模型输出 logits 归一化并计算预测误差。",
+          "kind": "concept",
+          "aliases": [
+            "交叉熵",
+            "cross-entropy",
+            "CrossEntropyLoss",
+            "cross entropy",
+            "crossentropyloss"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 39
+            },
+            {
+              "document_id": 1,
+              "chunk": 40
+            },
+            {
+              "document_id": 1,
+              "chunk": 52
+            },
+            {
+              "document_id": 1,
+              "chunk": 71
+            }
+          ]
+        },
+        {
+          "id": "concept:102ca5126493d827884e",
+          "type": "concept",
+          "label": "梯度下降",
+          "summary": "沿损失函数梯度方向迭代调整模型参数以降低误差的优化方法。",
+          "kind": "concept",
+          "aliases": [
+            "梯度下降",
+            "gradient descent"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 29
+            },
+            {
+              "document_id": 1,
+              "chunk": 41
+            },
+            {
+              "document_id": 1,
+              "chunk": 71
+            }
+          ]
+        },
+        {
+          "id": "concept:bca594ad7eacf71cf307",
+          "type": "concept",
+          "label": "随机梯度下降",
+          "summary": "基于小批量计算梯度并更新参数的梯度下降变体，是示例优化器和 LeNet 训练采用的优化算法。",
+          "kind": "concept",
+          "aliases": [
+            "随机梯度下降",
+            "stochastic gradient descent",
+            "SGD",
+            "sgd"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 41
+            },
+            {
+              "document_id": 1,
+              "chunk": 42
+            },
+            {
+              "document_id": 1,
+              "chunk": 52
+            },
+            {
+              "document_id": 1,
+              "chunk": 71
+            }
+          ]
+        },
+        {
+          "id": "concept:3e249b97990c92036048",
+          "type": "concept",
+          "label": "优化器",
+          "summary": "封装优化逻辑的对象（如 SGD），初始化时注册需训练的参数和学习率，按梯度调整参数。",
+          "kind": "overview",
+          "aliases": [
+            "optimizer",
+            "SGD"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 41
+            },
+            {
+              "document_id": 1,
+              "chunk": 42
+            },
+            {
+              "document_id": 1,
+              "chunk": 43
+            }
+          ]
+        },
+        {
+          "id": "concept:48a991bb8a3f123fa9f6",
+          "type": "concept",
+          "label": "超参数",
+          "summary": "控制模型优化过程的可调参数，包括 epoch 数、批量大小、学习率，不同取值影响训练和收敛速度。",
+          "kind": "overview",
+          "aliases": [
+            "Hyperparameters"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 37
+            }
+          ]
+        },
+        {
+          "id": "concept:afc9b31d9f3f3645ae56",
+          "type": "concept",
+          "label": "epoch",
+          "summary": "优化循环的一次迭代，遍历整个数据集一次，包含训练循环和验证/测试循环两部分。",
+          "kind": "concept",
+          "aliases": [
+            "epoch",
+            "Epoch"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 38
+            }
+          ]
+        },
+        {
+          "id": "concept:f9d9f46cb528e6836828",
+          "type": "concept",
+          "label": "模型训练/评估模式",
+          "summary": "训练时调用 model.train()，评估时调用 model.eval()，对 batch normalization 和 dropout 层至关重要。",
+          "kind": "concept",
+          "aliases": [
+            "train mode",
+            "eval mode"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 45
+            },
+            {
+              "document_id": 1,
+              "chunk": 48
+            }
+          ]
+        },
+        {
+          "id": "concept:a4f7a207c87bbc56e970",
+          "type": "concept",
+          "label": "分类准确率",
+          "summary": "评估时统计预测正确（argmax 等于标签）的样本比例，用于衡量模型分类性能。",
+          "kind": "concept",
+          "aliases": [
+            "Accuracy",
+            "准确率",
+            "测试准确率",
+            "分类准确率",
+            "accuracy"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 49
+            },
+            {
+              "document_id": 1,
+              "chunk": 50
+            },
+            {
+              "document_id": 1,
+              "chunk": 74
+            }
+          ]
+        },
+        {
+          "id": "concept:4de6dcfa7c8a64af9b1e",
+          "type": "concept",
+          "label": "卷积神经网络",
+          "summary": "利用卷积层保留图像空间结构、参数更少的神经网络，LeNet 是早期成功的 CNN。",
+          "kind": "overview",
+          "aliases": [
+            "卷积神经网络",
+            "cnn",
+            "convolutional neural network",
+            "convolutional neural networks"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 55
+            }
+          ]
+        },
+        {
+          "id": "concept:e6038103eef98be2b827",
+          "type": "concept",
+          "label": "卷积层",
+          "summary": "使用卷积核提取空间特征，输出多个二维特征图，可设置 padding 和 kernel_size，是 CNN 的核心组件。",
+          "kind": "concept",
+          "aliases": [
+            "Conv",
+            "convolutional layer",
+            "卷积层",
+            "卷积运算",
+            "convolution layer"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 60
+            },
+            {
+              "document_id": 1,
+              "chunk": 63
+            },
+            {
+              "document_id": 1,
+              "chunk": 68
+            }
+          ]
+        },
+        {
+          "id": "concept:b25458e89bf297e812b1",
+          "type": "concept",
+          "label": "池化层",
+          "summary": "通过平均池化或最大池化对特征图进行空间下采样，降低维度，如 2x2 窗口步长 2 将尺寸减半。",
+          "kind": "concept",
+          "aliases": [
+            "pooling",
+            "avg_pool",
+            "max-pooling",
+            "池化层",
+            "pooling layer"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 60
+            },
+            {
+              "document_id": 1,
+              "chunk": 69
+            }
+          ]
+        },
+        {
+          "id": "concept:51bc2e9dfcc78882299f",
+          "type": "concept",
+          "label": "全连接层",
+          "summary": "稠密层，将输入展平后通过线性变换映射到输出空间，LeNet 稠密块有三个全连接层，输出维度为 120、84、10。",
+          "kind": "concept",
+          "aliases": [
+            "Dense",
+            "fully connected"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 58
+            },
+            {
+              "document_id": 1,
+              "chunk": 61
+            }
+          ]
+        },
+        {
+          "id": "concept:cbb3877f113eeaacb8b9",
+          "type": "concept",
+          "label": "lenet 架构",
+          "summary": "LeNet-5 由卷积编码器（两个卷积层+池化）和稠密块（三个全连接层）组成，用于手写数字识别，是早期成功的 CNN。",
+          "kind": "concept",
+          "aliases": [
+            "LeNet",
+            "LeNet-5",
+            "LeNet架构",
+            "LeNet 架构"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 56
+            },
+            {
+              "document_id": 1,
+              "chunk": 58
+            },
+            {
+              "document_id": 1,
+              "chunk": 60
+            },
+            {
+              "document_id": 1,
+              "chunk": 61
+            }
+          ]
+        },
+        {
+          "id": "concept:8368d1f5b0d2fc4757cc",
+          "type": "concept",
+          "label": "cnn 参数效率",
+          "summary": "用卷积层代替全连接层可保留空间结构，且模型参数更少，但计算可能更昂贵，因为每个参数参与更多乘法。",
+          "kind": "concept",
+          "aliases": [
+            "CNN efficiency",
+            "CNN参数效率",
+            "CNN 参数效率"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 55
+            },
+            {
+              "document_id": 1,
+              "chunk": 71
+            }
+          ]
+        },
+        {
+          "id": "concept:ba608a516899591e717d",
+          "type": "concept",
+          "label": "泛化能力",
+          "summary": "模型在未见数据上的表现；缩小训练与测试性能差距通常需要更简单的模型。",
+          "kind": "concept",
+          "aliases": [
+            "泛化能力",
+            "generalization"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 79
+            }
+          ]
+        },
+        {
+          "id": "concept:a486f086ba04bd72bf64",
+          "type": "concept",
+          "label": "过拟合",
+          "summary": "网络过度依赖训练数据特定激活模式（共适应），导致泛化变差的现象。",
+          "kind": "concept",
+          "aliases": [
+            "过拟合",
+            "overfitting"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 82
+            },
+            {
+              "document_id": 1,
+              "chunk": 103
+            }
+          ]
+        },
+        {
+          "id": "concept:cd122d2f4642e1387742",
+          "type": "concept",
+          "label": "平滑性正则化",
+          "summary": "模型平滑性（对输入小扰动不敏感）是简化模型的一种方式，输入噪声训练等价于 Tikhonov 正则化。",
+          "kind": "concept",
+          "aliases": [
+            "smoothness regularization"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 79
+            },
+            {
+              "document_id": 1,
+              "chunk": 80
+            }
+          ]
+        },
+        {
+          "id": "concept:486a11b793251ad31f0e",
+          "type": "concept",
+          "label": "共适应",
+          "summary": "过拟合时每层依赖上一层特定激活模式的现象，dropout 通过打破共适应来正则化。",
+          "kind": "concept",
+          "aliases": [
+            "co-adaptation"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 82
+            }
+          ]
+        },
+        {
+          "id": "concept:1b4c0a293bc93fb96e93",
+          "type": "concept",
+          "label": "Dropout",
+          "summary": "训练时以概率 p 随机丢弃神经元，保留的神经元除以 (1-p) 以保持期望不变，防止过拟合，测试时关闭。",
+          "kind": "concept",
+          "aliases": [
+            "dropout",
+            "dropout_layer",
+            "dropout 正则化",
+            "dropout regularization",
+            "dropout正则化"
+          ],
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 81
+            },
+            {
+              "document_id": 1,
+              "chunk": 84
+            },
+            {
+              "document_id": 1,
+              "chunk": 85
+            },
+            {
+              "document_id": 1,
+              "chunk": 86
+            },
+            {
+              "document_id": 1,
+              "chunk": 89
+            },
+            {
+              "document_id": 1,
+              "chunk": 103
+            }
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "concept:735cba720311ad67e1fe",
+          "to": "concept:d75713ed01f979eabf6b",
+          "type": "prerequisite",
+          "reason": "计算图记录张量及其操作，理解张量是理解计算图节点的基础。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 7
+            },
+            {
+              "document_id": 1,
+              "chunk": 19
+            }
+          ]
+        },
+        {
+          "from": "concept:73388a6948148df32141",
+          "to": "concept:d75713ed01f979eabf6b",
+          "type": "prerequisite",
+          "reason": "计算图由 Function 对象组成，理解 Function 对象是理解计算图结构的前提。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 9
+            },
+            {
+              "document_id": 1,
+              "chunk": 19
+            }
+          ]
+        },
+        {
+          "from": "concept:d75713ed01f979eabf6b",
+          "to": "concept:4e20c7ec89c87ce49bce",
+          "type": "prerequisite",
+          "reason": "反向传播沿计算图从根到叶按链式法则计算梯度，理解计算图是理解反向传播的基础。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 4
+            },
+            {
+              "document_id": 1,
+              "chunk": 19
+            }
+          ]
+        },
+        {
+          "from": "concept:d75713ed01f979eabf6b",
+          "to": "concept:a2971da50e7c13435ecd",
+          "type": "prerequisite",
+          "reason": "backward 调用依赖计算图进行反向遍历计算梯度，理解图结构是理解梯度计算流程的前提。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 11
+            },
+            {
+              "document_id": 1,
+              "chunk": 19
+            }
+          ]
+        },
+        {
+          "from": "concept:73388a6948148df32141",
+          "to": "concept:a2971da50e7c13435ecd",
+          "type": "prerequisite",
+          "reason": "grad_fn 属性存储反向函数引用，backward 依赖这些 Function 对象计算梯度。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 9
+            },
+            {
+              "document_id": 1,
+              "chunk": 19
+            }
+          ]
+        },
+        {
+          "from": "concept:a2971da50e7c13435ecd",
+          "to": "concept:82184346cef4511239eb",
+          "type": "prerequisite",
+          "reason": "梯度累加是 backward 调用的行为特性，理解 backward 如何计算梯度后才能理解累加机制。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 24
+            }
+          ]
+        },
+        {
+          "from": "concept:a2971da50e7c13435ecd",
+          "to": "concept:2b473c20b0361e41fa44",
+          "type": "prerequisite",
+          "reason": "雅可比乘积通过给 backward 传入向量实现，先理解 backward 才能理解其非标量扩展。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 22
+            },
+            {
+              "document_id": 1,
+              "chunk": 25
+            }
+          ]
+        },
+        {
+          "from": "concept:9a4adbad63440538d006",
+          "to": "concept:4e20c7ec89c87ce49bce",
+          "type": "prerequisite",
+          "reason": "反向传播按损失对参数的梯度调整权重，理解梯度是理解反向传播目标的前提。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 3
+            }
+          ]
+        },
+        {
+          "from": "concept:9a6c5c9ea0b60333ba07",
+          "to": "concept:4e20c7ec89c87ce49bce",
+          "type": "prerequisite",
+          "reason": "反向传播根据损失函数的梯度调整参数，理解损失函数是理解反向传播目标的前提。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 3
+            },
+            {
+              "document_id": 1,
+              "chunk": 38
+            }
+          ]
+        },
+        {
+          "from": "concept:9a6c5c9ea0b60333ba07",
+          "to": "concept:f866ae5edd07bef8b4d0",
+          "type": "prerequisite",
+          "reason": "交叉熵损失是损失函数的一种，先理解损失函数再理解其具体形式。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 38
+            },
+            {
+              "document_id": 1,
+              "chunk": 39
+            }
+          ]
+        },
+        {
+          "from": "concept:9a4adbad63440538d006",
+          "to": "concept:102ca5126493d827884e",
+          "type": "prerequisite",
+          "reason": "梯度下降沿梯度方向更新参数，理解梯度是理解梯度下降的基础。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 3
+            },
+            {
+              "document_id": 1,
+              "chunk": 29
+            },
+            {
+              "document_id": 1,
+              "chunk": 41
+            }
+          ]
+        },
+        {
+          "from": "concept:102ca5126493d827884e",
+          "to": "concept:bca594ad7eacf71cf307",
+          "type": "prerequisite",
+          "reason": "随机梯度下降是梯度下降的小批量变体，先理解梯度下降再理解 SGD。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 41
+            },
+            {
+              "document_id": 1,
+              "chunk": 71
+            }
+          ]
+        },
+        {
+          "from": "concept:bca594ad7eacf71cf307",
+          "to": "concept:3e249b97990c92036048",
+          "type": "prerequisite",
+          "reason": "优化器对象封装 SGD 等优化算法，先理解 SGD 再理解优化器的作用。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 41
+            },
+            {
+              "document_id": 1,
+              "chunk": 42
+            }
+          ]
+        },
+        {
+          "from": "concept:48a991bb8a3f123fa9f6",
+          "to": "concept:afc9b31d9f3f3645ae56",
+          "type": "prerequisite",
+          "reason": "epoch 数是需定义的超参数之一，超参数概念涵盖 epoch 数。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 37
+            },
+            {
+              "document_id": 1,
+              "chunk": 38
+            }
+          ]
+        },
+        {
+          "from": "concept:9a6c5c9ea0b60333ba07",
+          "to": "concept:a4f7a207c87bbc56e970",
+          "type": "related",
+          "reason": "评估时同时报告损失与准确率，两者是相关但独立的评估指标。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 49
+            },
+            {
+              "document_id": 1,
+              "chunk": 50
+            }
+          ]
+        },
+        {
+          "from": "concept:f9d9f46cb528e6836828",
+          "to": "concept:1b4c0a293bc93fb96e93",
+          "type": "related",
+          "reason": "dropout 仅在训练模式启用、测试模式关闭，与模型模式紧密相关。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 89
+            },
+            {
+              "document_id": 1,
+              "chunk": 93
+            }
+          ]
+        },
+        {
+          "from": "concept:e6038103eef98be2b827",
+          "to": "concept:4de6dcfa7c8a64af9b1e",
+          "type": "part_of",
+          "reason": "卷积层是卷积神经网络的核心组成部件。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 55
+            },
+            {
+              "document_id": 1,
+              "chunk": 60
+            }
+          ]
+        },
+        {
+          "from": "concept:b25458e89bf297e812b1",
+          "to": "concept:4de6dcfa7c8a64af9b1e",
+          "type": "part_of",
+          "reason": "池化层是卷积神经网络中常用的下采样部件。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 55
+            },
+            {
+              "document_id": 1,
+              "chunk": 60
+            },
+            {
+              "document_id": 1,
+              "chunk": 69
+            }
+          ]
+        },
+        {
+          "from": "concept:e6038103eef98be2b827",
+          "to": "concept:cbb3877f113eeaacb8b9",
+          "type": "prerequisite",
+          "reason": "LeNet 的卷积编码器由卷积层构成，理解卷积层是理解 LeNet 架构的基础。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 58
+            },
+            {
+              "document_id": 1,
+              "chunk": 60
+            }
+          ]
+        },
+        {
+          "from": "concept:b25458e89bf297e812b1",
+          "to": "concept:cbb3877f113eeaacb8b9",
+          "type": "prerequisite",
+          "reason": "LeNet 每个卷积块包含池化操作，理解池化层是理解 LeNet 下采样机制的前提。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 60
+            }
+          ]
+        },
+        {
+          "from": "concept:51bc2e9dfcc78882299f",
+          "to": "concept:cbb3877f113eeaacb8b9",
+          "type": "prerequisite",
+          "reason": "LeNet 的稠密块由全连接层构成，理解全连接层是理解 LeNet 分类头的前提。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 58
+            },
+            {
+              "document_id": 1,
+              "chunk": 61
+            }
+          ]
+        },
+        {
+          "from": "concept:8368d1f5b0d2fc4757cc",
+          "to": "concept:cbb3877f113eeaacb8b9",
+          "type": "related",
+          "reason": "LeNet 用卷积层替代全连接层以保留空间结构并减少参数，理解 CNN 效率有助于理解其设计动机。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 55
+            }
+          ]
+        },
+        {
+          "from": "concept:cbb3877f113eeaacb8b9",
+          "to": "concept:f866ae5edd07bef8b4d0",
+          "type": "related",
+          "reason": "LeNet 训练使用交叉熵损失，但损失函数不是架构组成部分，故为相关而非先修。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 71
+            }
+          ]
+        },
+        {
+          "from": "concept:cbb3877f113eeaacb8b9",
+          "to": "concept:a4f7a207c87bbc56e970",
+          "type": "related",
+          "reason": "LeNet 实验使用准确率评估性能，两者通过评估关联。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 50
+            },
+            {
+              "document_id": 1,
+              "chunk": 70
+            }
+          ]
+        },
+        {
+          "from": "concept:a486f086ba04bd72bf64",
+          "to": "concept:1b4c0a293bc93fb96e93",
+          "type": "prerequisite",
+          "reason": "dropout 是防止过拟合的正则化技术，先理解过拟合再理解 dropout 的作用。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 81
+            },
+            {
+              "document_id": 1,
+              "chunk": 82
+            },
+            {
+              "document_id": 1,
+              "chunk": 103
+            }
+          ]
+        },
+        {
+          "from": "concept:cd122d2f4642e1387742",
+          "to": "concept:1b4c0a293bc93fb96e93",
+          "type": "prerequisite",
+          "reason": "dropout 源于输入噪声等价于 Tikhonov 正则化的平滑性思想，理解平滑性正则化是理解其理论动机的前提。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 79
+            },
+            {
+              "document_id": 1,
+              "chunk": 80
+            },
+            {
+              "document_id": 1,
+              "chunk": 81
+            }
+          ]
+        },
+        {
+          "from": "concept:486a11b793251ad31f0e",
+          "to": "concept:1b4c0a293bc93fb96e93",
+          "type": "prerequisite",
+          "reason": "dropout 通过打破共适应来防止过拟合，理解共适应现象是理解 dropout 作用机制的前提。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 81
+            },
+            {
+              "document_id": 1,
+              "chunk": 82
+            }
+          ]
+        },
+        {
+          "from": "concept:1b4c0a293bc93fb96e93",
+          "to": "concept:f9d9f46cb528e6836828",
+          "type": "related",
+          "reason": "dropout 的启用取决于训练/评估模式，两者密切相关。",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 89
+            },
+            {
+              "document_id": 1,
+              "chunk": 93
+            }
+          ]
+        },
+        {
+          "from": "concept:4e20c7ec89c87ce49bce",
+          "to": "concept:102ca5126493d827884e",
+          "type": "prerequisite",
+          "reason": "课程本体：理解后者所需的基础概念；https://d2l.ai/",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 3
+            },
+            {
+              "document_id": 1,
+              "chunk": 29
+            },
+            {
+              "document_id": 1,
+              "chunk": 41
+            },
+            {
+              "document_id": 1,
+              "chunk": 71
+            }
+          ]
+        },
+        {
+          "from": "concept:665ec40de42b3149eda6",
+          "to": "concept:9a6c5c9ea0b60333ba07",
+          "type": "prerequisite",
+          "reason": "课程本体：理解后者所需的基础概念；https://d2l.ai/",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 19
+            },
+            {
+              "document_id": 1,
+              "chunk": 38
+            },
+            {
+              "document_id": 1,
+              "chunk": 39
+            },
+            {
+              "document_id": 1,
+              "chunk": 40
+            },
+            {
+              "document_id": 1,
+              "chunk": 81
+            }
+          ]
+        },
+        {
+          "from": "concept:a486f086ba04bd72bf64",
+          "to": "concept:ba608a516899591e717d",
+          "type": "prerequisite",
+          "reason": "课程本体：理解后者所需的基础概念；https://d2l.ai/",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 79
+            },
+            {
+              "document_id": 1,
+              "chunk": 82
+            },
+            {
+              "document_id": 1,
+              "chunk": 103
+            }
+          ]
+        },
+        {
+          "from": "concept:735cba720311ad67e1fe",
+          "to": "concept:e6038103eef98be2b827",
+          "type": "prerequisite",
+          "reason": "课程本体：理解后者所需的基础概念；https://d2l.ai/",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 1
+            },
+            {
+              "document_id": 1,
+              "chunk": 6
+            },
+            {
+              "document_id": 1,
+              "chunk": 7
+            },
+            {
+              "document_id": 1,
+              "chunk": 9
+            },
+            {
+              "document_id": 1,
+              "chunk": 60
+            },
+            {
+              "document_id": 1,
+              "chunk": 63
+            }
+          ]
+        },
+        {
+          "from": "concept:735cba720311ad67e1fe",
+          "to": "concept:665ec40de42b3149eda6",
+          "type": "prerequisite",
+          "reason": "课程本体：理解后者所需的基础概念；https://d2l.ai/",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 1
+            },
+            {
+              "document_id": 1,
+              "chunk": 6
+            },
+            {
+              "document_id": 1,
+              "chunk": 7
+            },
+            {
+              "document_id": 1,
+              "chunk": 9
+            },
+            {
+              "document_id": 1,
+              "chunk": 19
+            },
+            {
+              "document_id": 1,
+              "chunk": 81
+            }
+          ]
+        },
+        {
+          "from": "concept:735cba720311ad67e1fe",
+          "to": "concept:b25458e89bf297e812b1",
+          "type": "prerequisite",
+          "reason": "课程本体：理解后者所需的基础概念；https://d2l.ai/",
+          "sources": [
+            {
+              "document_id": 1,
+              "chunk": 1
+            },
+            {
+              "document_id": 1,
+              "chunk": 6
+            },
+            {
+              "document_id": 1,
+              "chunk": 7
+            },
+            {
+              "document_id": 1,
+              "chunk": 9
+            },
+            {
+              "document_id": 1,
+              "chunk": 60
+            },
+            {
+              "document_id": 1,
+              "chunk": 69
+            }
+          ]
+        }
+      ],
+      "quality": {
+        "version": 2,
+        "status": "validated",
+        "gaps": [],
+        "corrections": [
+          "移出知识层：requires_grad属性",
+          "移出知识层：禁用梯度追踪",
+          "移出知识层：训练循环三步",
+          "移出知识层：Dropout实现",
+          "补回原文已出现的概念：张量",
+          "补回原文已出现的概念：前向传播",
+          "补回原文已出现的概念：交叉熵损失",
+          "补回原文已出现的概念：梯度",
+          "补回原文已出现的概念：梯度下降",
+          "补回原文已出现的概念：随机梯度下降",
+          "补回原文已出现的概念：卷积神经网络",
+          "补回原文已出现的概念：过拟合",
+          "补回原文已出现的概念：泛化能力",
+          "补回原文已出现的概念：分类准确率",
+          "移除悬空或任务关系",
+          "移除未经课程本体支持的先修关系：('forward', 'backprop')",
+          "移除未经课程本体支持的先修关系：('generalization', 'overfit')"
+        ]
+      }
+    },
+    "plan": {
+      "nodes": [
+        {
+          "id": "lesson:1:1",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "张量与梯度追踪：requires_grad 的作用",
+          "stage": "基础",
+          "minutes": 20,
+          "objective": "理解张量是 PyTorch 的多维数组，并能通过设置 requires_grad=True 让张量跟踪计算历史以支持梯度计算。",
+          "hook": "在 PyTorch 中，为什么有些张量可以计算梯度，而有些不能？关键就在 requires_grad 属性。",
+          "activity": "创建两个形状相同的张量，一个设置 requires_grad=True，另一个保持默认。分别对它们做简单运算（如加法和乘法），打印结果的 requires_grad 属性，观察差异。",
+          "checkpoint": "解释为什么只有 requires_grad=True 的张量才能参与梯度计算。",
+          "checkpoint_type": "why",
+          "exit_ticket": "用自己的话说明 requires_grad 的作用，并给出一个需要设置它的实际场景。"
+        },
+        {
+          "id": "lesson:1:2",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "计算图与 Function 对象：自动微分的骨架",
+          "stage": "基础",
+          "minutes": 25,
+          "objective": "理解计算图是由 Function 对象组成的有向无环图，并知道 grad_fn 属性存储了反向传播函数。",
+          "hook": "PyTorch 如何知道如何计算梯度？秘密在于它动态构建的计算图。",
+          "activity": "构建一个简单的计算：z = x * y + y，其中 x 和 y 是 requires_grad=True 的张量。打印 z 的 grad_fn，并沿着 grad_fn 的 next_functions 追溯，画出对应的计算图。",
+          "checkpoint": "描述计算图中 Function 对象的作用，以及 grad_fn 属性存储了什么。",
+          "checkpoint_type": "observation",
+          "exit_ticket": "画出一个包含两个运算的计算图，并标出每个节点的 grad_fn。"
+        },
+        {
+          "id": "lesson:1:6",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "前向传播：从输入到输出",
+          "stage": "基础",
+          "minutes": 20,
+          "objective": "理解前向传播是按网络层顺序计算输出的过程，同时构建计算图。",
+          "hook": "每次你调用模型进行预测，前向传播都在默默构建计算图。",
+          "activity": "构建一个简单的两层神经网络，输入一个张量，逐层打印输出形状，观察前向传播过程中计算图是如何建立的（通过检查中间结果的 grad_fn）。",
+          "checkpoint": "描述前向传播过程中 autograd 同时完成的两件事。",
+          "checkpoint_type": "observation",
+          "exit_ticket": "解释前向传播与计算图构建的关系。"
+        },
+        {
+          "id": "lesson:1:7",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "损失函数：衡量预测误差",
+          "stage": "基础",
+          "minutes": 25,
+          "objective": "理解损失函数衡量模型输出与目标的差异，并了解常见损失函数如 MSELoss 和 CrossEntropyLoss 的用途。",
+          "hook": "模型训练的目标就是最小化损失函数，但不同任务需要不同的损失函数。",
+          "activity": "对于同一个预测值和目标值，分别使用 MSELoss 和 CrossEntropyLoss 计算损失（注意 CrossEntropyLoss 需要 logits 输入），比较数值差异并思考适用场景。",
+          "checkpoint": "解释为什么分类任务常用交叉熵损失而不是均方误差。",
+          "checkpoint_type": "why",
+          "exit_ticket": "列举至少两种损失函数及其适用场景。"
+        },
+        {
+          "id": "lesson:1:3",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "反向传播与梯度：loss.backward() 揭秘",
+          "stage": "基础",
+          "minutes": 30,
+          "objective": "理解梯度是损失对参数的偏导数，反向传播沿计算图计算梯度，并掌握调用 loss.backward() 后从 .grad 获取梯度的方法。",
+          "hook": "神经网络训练的核心就是反向传播，它利用梯度告诉我们如何调整参数。",
+          "activity": "定义一个简单的线性模型和损失函数，调用 loss.backward()，然后检查权重和偏置的 .grad 属性。尝试修改输入，观察梯度变化。",
+          "checkpoint": "解释为什么梯度存储在叶子节点的 .grad 属性中，而非叶子节点没有。",
+          "checkpoint_type": "why",
+          "exit_ticket": "写出调用 backward 并获取梯度的代码步骤，并说明梯度在训练中的作用。"
+        },
+        {
+          "id": "lesson:1:4",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "梯度累加与清零：避免重复计算",
+          "stage": "基础",
+          "minutes": 20,
+          "objective": "理解 PyTorch 默认累加梯度，并学会在多次 backward 前手动清零梯度。",
+          "hook": "如果你连续调用两次 backward，梯度会发生什么？答案可能出乎意料。",
+          "activity": "对一个简单函数连续调用两次 backward，分别打印梯度值；然后在第二次调用前将梯度清零，再观察结果。",
+          "checkpoint": "解释为什么在训练循环中需要在每次 backward 前清零梯度。",
+          "checkpoint_type": "why",
+          "exit_ticket": "描述梯度累加现象，并写出清零梯度的代码。"
+        },
+        {
+          "id": "lesson:1:5",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "雅可比乘积：非标量输出的梯度计算",
+          "stage": "进阶",
+          "minutes": 25,
+          "objective": "理解当输出为张量时，PyTorch 通过向量-雅可比乘积计算梯度，并学会给 backward 传入向量参数。",
+          "hook": "当输出不是标量时，如何计算梯度？PyTorch 提供了雅可比乘积的便捷方式。",
+          "activity": "创建一个输出为张量的函数，调用 backward 时传入一个与输出同形状的向量，观察输入梯度的结果，并与传入全1向量的结果比较。",
+          "checkpoint": "说明 backward 传入向量参数时计算的是什么，以及为什么不需要计算完整雅可比矩阵。",
+          "checkpoint_type": "why",
+          "exit_ticket": "给定一个向量输出函数，写出计算 v^T·J 的代码片段。"
+        },
+        {
+          "id": "lesson:1:8",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "交叉熵损失：分类任务的首选",
+          "stage": "基础",
+          "minutes": 20,
+          "objective": "理解交叉熵损失结合了 LogSoftmax 和 NLLLoss，并能将模型输出的 logits 归一化后计算误差。",
+          "hook": "交叉熵损失是图像分类的默认选择，它内部完成了 softmax 和负对数似然计算。",
+          "activity": "手动计算一个简单例子的交叉熵损失：给定 logits 和真实标签，先应用 softmax 得到概率，再取负对数，最后与 nn.CrossEntropyLoss 的输出比较。",
+          "checkpoint": "解释 nn.CrossEntropyLoss 内部包含哪些步骤，为什么输入应该是 logits 而非概率。",
+          "checkpoint_type": "why",
+          "exit_ticket": "写出使用 CrossEntropyLoss 的代码，并说明其输入要求。"
+        },
+        {
+          "id": "lesson:1:9",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "梯度下降：沿梯度方向优化参数",
+          "stage": "基础",
+          "minutes": 25,
+          "objective": "理解梯度下降通过沿损失函数梯度反方向迭代更新参数以降低误差。",
+          "hook": "梯度下降是大多数神经网络优化的基础，它告诉参数如何调整。",
+          "activity": "实现一个简单的梯度下降更新：给定一个二次函数和初始点，手动计算梯度并更新参数，迭代几次观察损失下降。",
+          "checkpoint": "解释为什么梯度下降要沿梯度的反方向更新参数。",
+          "checkpoint_type": "why",
+          "exit_ticket": "写出梯度下降的参数更新公式，并说明学习率的作用。"
+        },
+        {
+          "id": "lesson:1:10",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "随机梯度下降与优化器",
+          "stage": "基础",
+          "minutes": 30,
+          "objective": "理解 SGD 是小批量梯度下降的变体，并学会使用优化器对象（如 torch.optim.SGD）管理参数更新。",
+          "hook": "优化器封装了参数更新的逻辑，让训练代码更简洁。",
+          "activity": "创建一个 SGD 优化器，在训练循环中依次执行 optimizer.zero_grad()、loss.backward() 和 optimizer.step()，并打印参数更新前后的值。",
+          "checkpoint": "解释优化器在训练循环中承担的职责，以及为什么需要 zero_grad()。",
+          "checkpoint_type": "why",
+          "exit_ticket": "写出初始化 SGD 优化器并进行一步更新的代码。"
+        },
+        {
+          "id": "lesson:1:11",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "超参数与 epoch：控制训练过程",
+          "stage": "基础",
+          "minutes": 20,
+          "objective": "理解超参数（epoch 数、批量大小、学习率）如何影响训练，并明确一个 epoch 是遍历整个数据集一次。",
+          "hook": "训练神经网络时，你需要设置几个关键数字：训练多久、每次用多少数据、更新步长多大。",
+          "activity": "针对一个简单数据集，编写训练循环并分别设置不同的 epoch 数（如1和5），记录训练损失的变化，观察 epoch 数对收敛的影响。",
+          "checkpoint": "解释 epoch 数、批量大小和学习率分别控制什么，以及它们如何影响训练速度和稳定性。",
+          "checkpoint_type": "why",
+          "exit_ticket": "定义超参数并说明一个 epoch 包含哪些部分。"
+        },
+        {
+          "id": "lesson:1:12",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "模型训练与评估模式",
+          "stage": "基础",
+          "minutes": 20,
+          "objective": "理解 model.train() 和 model.eval() 的作用，并知道它们对 batch normalization 和 dropout 层至关重要。",
+          "hook": "训练和评估时模型的行为可能不同，正确切换模式是保证结果可靠的关键。",
+          "activity": "构建一个包含 dropout 和 batch normalization 的模型，分别在 train 和 eval 模式下进行前向传播，比较输出是否随机以及运行统计量是否更新。",
+          "checkpoint": "解释为什么评估时必须调用 model.eval()，以及它如何影响 dropout 和 batch normalization。",
+          "checkpoint_type": "why",
+          "exit_ticket": "描述 train 和 eval 模式的区别，并写出切换模式的代码。"
+        },
+        {
+          "id": "lesson:1:13",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "分类准确率：评估模型性能",
+          "stage": "基础",
+          "minutes": 20,
+          "objective": "理解分类准确率是预测正确样本的比例，并学会在评估循环中计算准确率。",
+          "hook": "准确率是最直观的分类性能指标，但计算时需要注意细节。",
+          "activity": "在测试循环中，使用预测的 argmax 与真实标签比较，累计正确数量并计算准确率。尝试在小型数据集上实现并打印结果。",
+          "checkpoint": "解释为什么评估准确率时通常使用 torch.no_grad()。",
+          "checkpoint_type": "why",
+          "exit_ticket": "写出计算分类准确率的代码片段。"
+        },
+        {
+          "id": "lesson:1:14",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "卷积层：提取空间特征",
+          "stage": "CNN",
+          "minutes": 30,
+          "objective": "理解卷积层使用卷积核提取空间特征，输出多个特征图，并掌握 padding 和 kernel_size 的作用。",
+          "hook": "卷积层是 CNN 的核心，它通过滑动窗口保留图像的空间结构。",
+          "activity": "手动实现一个简单的二维卷积操作（或使用 PyTorch 的 Conv2d），对一个 5x5 的输入应用 3x3 的卷积核，计算输出特征图，并尝试改变 padding 观察输出尺寸变化。",
+          "checkpoint": "解释卷积层如何保留空间结构，以及 padding 的作用。",
+          "checkpoint_type": "why",
+          "exit_ticket": "给定输入尺寸、卷积核大小和 padding，计算卷积输出的空间尺寸。"
+        },
+        {
+          "id": "lesson:1:15",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "池化层：空间下采样",
+          "stage": "CNN",
+          "minutes": 20,
+          "objective": "理解池化层通过平均或最大池化对特征图进行下采样，降低维度并增强平移不变性。",
+          "hook": "池化层能缩小特征图尺寸，减少计算量，同时保留重要信息。",
+          "activity": "对一个 4x4 的输入应用 2x2 窗口、步长2的最大池化和平均池化，手动计算输出并比较结果差异。",
+          "checkpoint": "解释最大池化和平均池化的区别，以及池化层如何降低维度。",
+          "checkpoint_type": "observation",
+          "exit_ticket": "描述池化层的作用，并计算给定输入经过池化后的输出尺寸。"
+        },
+        {
+          "id": "lesson:1:16",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "全连接层：分类头",
+          "stage": "CNN",
+          "minutes": 20,
+          "objective": "理解全连接层将输入展平后通过线性变换映射到输出空间，常用于分类头。",
+          "hook": "在 CNN 的末端，全连接层负责将特征整合成最终的类别预测。",
+          "activity": "创建一个 nn.Linear 层，输入一个展平后的向量，观察输出维度变化；并尝试在 LeNet 的稠密块中调整全连接层的输出维度。",
+          "checkpoint": "解释为什么在进入全连接层前需要展平特征图。",
+          "checkpoint_type": "why",
+          "exit_ticket": "写出一个全连接层的定义，并说明其输入输出维度。"
+        },
+        {
+          "id": "lesson:1:17",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "LeNet 架构：早期 CNN 的典范",
+          "stage": "CNN",
+          "minutes": 40,
+          "objective": "理解 LeNet 由卷积编码器和稠密块组成，掌握其各层配置和设计动机。",
+          "hook": "LeNet 是第一个成功应用的卷积神经网络，它的设计影响了后续许多模型。",
+          "activity": "使用 PyTorch 实现 LeNet-5（或使用预定义版本），打印每一层的输出形状，验证其与论文中的架构一致。",
+          "checkpoint": "描述 LeNet 的两个主要部分，并解释每个卷积块的基本单元。",
+          "checkpoint_type": "recall",
+          "exit_ticket": "画出 LeNet 的架构图，并标注每层的输出通道数和空间尺寸。"
+        },
+        {
+          "id": "lesson:1:18",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "CNN 参数效率：为什么卷积层更省参数",
+          "stage": "CNN",
+          "minutes": 25,
+          "objective": "理解卷积层通过参数共享保留空间结构且参数更少，但计算可能更昂贵。",
+          "hook": "与全连接层相比，卷积层能用更少的参数处理图像，但计算量不一定小。",
+          "activity": "比较一个具有相同输入输出尺寸的全连接层和一个卷积层的参数数量，并计算它们在一次前向传播中的乘法次数。",
+          "checkpoint": "解释为什么卷积层参数更少但计算可能更昂贵。",
+          "checkpoint_type": "why",
+          "exit_ticket": "给出一个例子，说明卷积层和全连接层在参数数量和计算量上的差异。"
+        },
+        {
+          "id": "lesson:1:19",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "过拟合与泛化能力",
+          "stage": "正则化",
+          "minutes": 25,
+          "objective": "理解过拟合是模型过度依赖训练数据特定模式导致泛化变差，并知道泛化能力指模型在未见数据上的表现。",
+          "hook": "模型在训练集上表现很好，但在测试集上却很差，这就是过拟合。",
+          "activity": "在一个小型数据集上训练一个复杂模型和简单模型，分别记录训练和测试准确率，观察过拟合现象（训练准确率高但测试准确率低）。",
+          "checkpoint": "解释过拟合与泛化能力的关系，并说明如何通过模型复杂度调节泛化。",
+          "checkpoint_type": "why",
+          "exit_ticket": "用自己的话定义过拟合，并列举两种防止过拟合的方法。"
+        },
+        {
+          "id": "lesson:1:20",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "平滑性正则化：让模型对噪声不敏感",
+          "stage": "正则化",
+          "minutes": 20,
+          "objective": "理解平滑性正则化通过鼓励模型对输入小扰动不敏感来简化模型，输入噪声训练等价于 Tikhonov 正则化。",
+          "hook": "在图像分类中，给像素加一点随机噪声不应该改变预测结果，这就是平滑性的直观体现。",
+          "activity": "在训练时向输入添加高斯噪声，观察模型在干净测试集上的表现，并与不加噪声的模型比较。",
+          "checkpoint": "解释为什么输入噪声训练等价于 Tikhonov 正则化。",
+          "checkpoint_type": "why",
+          "exit_ticket": "描述平滑性正则化的思想，并说明它如何帮助泛化。"
+        },
+        {
+          "id": "lesson:1:21",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "共适应：过拟合的另一种视角",
+          "stage": "正则化",
+          "minutes": 20,
+          "objective": "理解共适应是指每层依赖上一层特定激活模式，是过拟合的一种表现。",
+          "hook": "当神经网络中的神经元过度依赖彼此，就会导致共适应，降低泛化能力。",
+          "activity": "分析一个训练好的简单网络，观察隐藏层激活之间的相关性，并思考如果某些神经元被随机丢弃，网络会如何适应。",
+          "checkpoint": "解释共适应现象，并说明它为什么会导致过拟合。",
+          "checkpoint_type": "why",
+          "exit_ticket": "用自己的话解释共适应，并说明 dropout 如何打破它。"
+        },
+        {
+          "id": "lesson:1:22",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "model",
+          "title": "Dropout：随机丢弃神经元",
+          "stage": "正则化",
+          "minutes": 30,
+          "objective": "理解 dropout 在训练时以概率 p 随机丢弃神经元，并将保留的神经元除以 (1-p) 以保持期望不变，测试时关闭。",
+          "hook": "Dropout 是一种简单而有效的正则化技术，它通过随机丢弃神经元来防止过拟合。",
+          "activity": "实现一个 dropout 函数，对输入张量应用 dropout，并验证其期望值是否保持不变（通过多次采样求平均）。",
+          "checkpoint": "解释 dropout 为什么在训练时除以 (1-p)，以及测试时为什么不丢弃神经元。",
+          "checkpoint_type": "why",
+          "exit_ticket": "写出 dropout 的公式，并说明其训练和测试时的行为差异。"
+        },
+        {
+          "id": "lesson:1:23",
+          "type": "lesson",
+          "document_id": 1,
+          "origin": "source_grounded_supplement",
+          "title": "卷积神经网络",
+          "stage": "原文基础补充",
+          "minutes": 15,
+          "objective": "根据原文解释卷积神经网络的含义与适用条件",
+          "hook": "你能用自己的话解释卷积神经网络吗？",
+          "activity": "阅读卷积神经网络的引用片段，写出定义、适用条件与一个例子；原文未说明的部分标注为待核对。",
+          "checkpoint": "解释卷积神经网络并引用原文依据，说明你仍不确定的一点。",
+          "checkpoint_type": "why",
+          "exit_ticket": "总结卷积神经网络与相邻知识的区别。"
+        }
+      ],
+      "edges": [
+        {
+          "from": "lesson:1:1",
+          "to": "concept:735cba720311ad67e1fe",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:2",
+          "to": "concept:d75713ed01f979eabf6b",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:2",
+          "to": "concept:73388a6948148df32141",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:3",
+          "to": "concept:9a4adbad63440538d006",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:3",
+          "to": "concept:4e20c7ec89c87ce49bce",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:3",
+          "to": "concept:a2971da50e7c13435ecd",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:4",
+          "to": "concept:82184346cef4511239eb",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:5",
+          "to": "concept:2b473c20b0361e41fa44",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:6",
+          "to": "concept:665ec40de42b3149eda6",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:7",
+          "to": "concept:9a6c5c9ea0b60333ba07",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:8",
+          "to": "concept:f866ae5edd07bef8b4d0",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:9",
+          "to": "concept:102ca5126493d827884e",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:10",
+          "to": "concept:bca594ad7eacf71cf307",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:10",
+          "to": "concept:3e249b97990c92036048",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:11",
+          "to": "concept:48a991bb8a3f123fa9f6",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:11",
+          "to": "concept:afc9b31d9f3f3645ae56",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:12",
+          "to": "concept:f9d9f46cb528e6836828",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:13",
+          "to": "concept:a4f7a207c87bbc56e970",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:14",
+          "to": "concept:e6038103eef98be2b827",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:15",
+          "to": "concept:b25458e89bf297e812b1",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:16",
+          "to": "concept:51bc2e9dfcc78882299f",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:17",
+          "to": "concept:cbb3877f113eeaacb8b9",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:18",
+          "to": "concept:8368d1f5b0d2fc4757cc",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:19",
+          "to": "concept:a486f086ba04bd72bf64",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:19",
+          "to": "concept:ba608a516899591e717d",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:20",
+          "to": "concept:cd122d2f4642e1387742",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:21",
+          "to": "concept:486a11b793251ad31f0e",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:22",
+          "to": "concept:1b4c0a293bc93fb96e93",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:23",
+          "to": "concept:4de6dcfa7c8a64af9b1e",
+          "type": "teaches"
+        },
+        {
+          "from": "lesson:1:1",
+          "to": "lesson:1:2",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:2",
+          "to": "lesson:1:3",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:2",
+          "to": "lesson:1:3",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:2",
+          "to": "lesson:1:3",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:3",
+          "to": "lesson:1:4",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:3",
+          "to": "lesson:1:5",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:7",
+          "to": "lesson:1:3",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:7",
+          "to": "lesson:1:8",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:3",
+          "to": "lesson:1:9",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:9",
+          "to": "lesson:1:10",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:14",
+          "to": "lesson:1:17",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:15",
+          "to": "lesson:1:17",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:16",
+          "to": "lesson:1:17",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:19",
+          "to": "lesson:1:22",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:20",
+          "to": "lesson:1:22",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:21",
+          "to": "lesson:1:22",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:3",
+          "to": "lesson:1:9",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:6",
+          "to": "lesson:1:7",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:1",
+          "to": "lesson:1:14",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:1",
+          "to": "lesson:1:6",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:1",
+          "to": "lesson:1:15",
+          "type": "prerequisite"
+        },
+        {
+          "from": "lesson:1:1",
+          "to": "lesson:1:2",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:2",
+          "to": "lesson:1:6",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:6",
+          "to": "lesson:1:7",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:7",
+          "to": "lesson:1:3",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:3",
+          "to": "lesson:1:4",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:4",
+          "to": "lesson:1:5",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:5",
+          "to": "lesson:1:8",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:8",
+          "to": "lesson:1:9",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:9",
+          "to": "lesson:1:10",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:10",
+          "to": "lesson:1:11",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:11",
+          "to": "lesson:1:12",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:12",
+          "to": "lesson:1:13",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:13",
+          "to": "lesson:1:14",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:14",
+          "to": "lesson:1:15",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:15",
+          "to": "lesson:1:16",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:16",
+          "to": "lesson:1:17",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:17",
+          "to": "lesson:1:18",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:18",
+          "to": "lesson:1:19",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:19",
+          "to": "lesson:1:20",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:20",
+          "to": "lesson:1:21",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:21",
+          "to": "lesson:1:22",
+          "type": "sequence"
+        },
+        {
+          "from": "lesson:1:22",
+          "to": "lesson:1:23",
+          "type": "sequence"
+        }
+      ]
+    },
+    "advice": {
+      "concept:735cba720311ad67e1fe": "在学习后续课程前，确保你能熟练创建张量并设置 requires_grad 属性。",
+      "concept:d75713ed01f979eabf6b": "通过打印 grad_fn 和追溯 next_functions 来加深对计算图结构的理解。",
+      "concept:4e20c7ec89c87ce49bce": "在简单网络上手动执行一次反向传播，并检查梯度值是否与解析解一致。",
+      "concept:cbb3877f113eeaacb8b9": "逐层实现 LeNet 并打印每层输出形状，确保与理论尺寸匹配。",
+      "concept:1b4c0a293bc93fb96e93": "实验不同的 dropout 概率，观察训练和测试准确率的变化，找到合适取值。"
+    }
+  },
+  "output_lengths": [
+    11789,
+    13045,
+    13284
+  ],
+  "elapsed_seconds": 52.9,
+  "checks": {
+    "core_coverage": true,
+    "no_duplicate_labels": true,
+    "no_task_nodes": true,
+    "no_api_or_loop_nodes": true,
+    "sources_valid": true,
+    "critical_dependencies": true,
+    "acyclic_and_ordered": true,
+    "accuracy_not_prerequisite_for_convolution": true,
+    "unknown_mastery_not_zero": true,
+    "lessons_published": true,
+    "lesson_dependencies_ordered": true,
+    "all_concepts_taught": true
+  },
+  "passed": true
+}
