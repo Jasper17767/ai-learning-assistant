@@ -161,11 +161,13 @@ def test_changes_during_review_do_not_commit_or_unlock(project, monkeypatch):
     assert state["pending"] is None and state["turns"][-1]["status"] == "pending"
 
 
-def test_cnn_plan_covers_project_and_old_sessions_can_upgrade(project, monkeypatch):
+def test_fallback_plan_follows_current_sections_and_old_sessions_can_upgrade(project, monkeypatch):
     _, _, _, call, _, _, _, create = project
     sid, state = create("使用CNN完成手写数字识别项目")
-    assert len(state["tasks"]) >= 5
-    assert {"data.py", "model.py", "train.py", "evaluate.py", "main.py"} <= {t["path"] for t in state["tasks"]}
+    programming = [section for section in state["sections"] if section["programming"]]
+    assert len(state["tasks"]) == len(programming)
+    assert {task["section_id"] for task in state["tasks"]} == {section["id"] for section in programming}
+    assert {task["path"] for task in state["tasks"]} == {"main.py"}
     assert not state["project_status"]["code_complete"]
     call("POST", f"/sessions/{sid}/files", json={"path": "existing.py", "content": "print(1)"})
     with main.db() as c:
@@ -220,5 +222,6 @@ def test_explicit_coding_goal_creates_project_even_when_source_lessons_are_theor
                "concept_ids":["cnn"], "sources":[]}
     run = {"goal":"学习CNN并完成手写数字识别代码", "sections":[section]}
     plan = build_blueprint(None, run, 1)
-    assert len(plan["tasks"]) == 5 and plan["tasks"][-1]["path"] == "main.py"
+    assert len(plan["tasks"]) == 1 and plan["tasks"][0]["path"] == "main.py"
+    assert plan["tasks"][0]["objective"] == section["objective"]
     assert build_blueprint(None, {**run, "goal":"理解卷积的数学定义"}, 1) is None

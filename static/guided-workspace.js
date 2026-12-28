@@ -48,7 +48,7 @@ export const GuidedWorkspace = {
   data: () => ({sessions: [], documents: [], sid: 0, state: null, legacy: [], legacyMode: false,
     busy: false, error: '', notice: '', pane: 'dialogue', creating: false, title: '', goal: '', selectedDocs: [],
     input: '', drafts: {}, selectedFile: 0, entry: '', simulationInput: '', attached: null, simulation: null,
-    pendingRequest: null, fileName: '', sending: false, deleteSection: null,
+    pendingRequest: null, fileName: '', sending: false, deleteSection: null, transientBranch: null,
     collapsed: false, treeHidden: false, view: 'split', simulationOpen: false, optionsOpen: false,
     moreOpen: false, pickerOpen: false, selectedSources: [], cursor: {line: 1, column: 1},
     filePositions: {}, followLatest: true, split: 52, dragging: false, selectionAttachment: null, reviewReturn: false}),
@@ -265,7 +265,7 @@ export const GuidedWorkspace = {
       const session = this.sessions.find(s => s.id === sid);
       this.sid = sid; this.state = null; this.legacy = []; this.drafts = {}; this.input = '';
       this.selectedFile = 0; this.simulation = null; this.attached = null; this.pendingRequest = null;
-      this.selectionAttachment=null;this.reviewReturn=false;
+      this.selectionAttachment=null;this.reviewReturn=false;this.transientBranch=null;
       this.legacyMode = !session?.guided;
       this.pickerOpen = false; this.filePositions = {}; this.followLatest = true;
       if (this.legacyMode) this.legacy = await this.api(this.url('/messages'));
@@ -394,6 +394,11 @@ export const GuidedWorkspace = {
         this.$nextTick?.(() => this.scrollEnd());
         this.apply(await this.api(this.url('/guided/messages'), 'POST', {...request,
           version: this.state.version, workspace_version: this.state.workspace_version}));
+        this.transientBranch = this.state.ephemeral_branch || null;
+        if (this.transientBranch && this.transientBranch.status !== 'model') {
+          this.persistDraft();
+          return;
+        }
         if (!request.kind || request.kind==='message') { this.input=''; this.attached=null;this.selectionAttachment=null; }
         this.pendingRequest = null; this.persistDraft();
         const follow = this.followLatest;
@@ -496,6 +501,12 @@ export const GuidedWorkspace = {
                   <button v-if="t.status!=='done' && t.committed_version===state.version" class="guided-retry" :disabled="busy" @click="perform(()=>send(t))"><work-icon name="refresh"/>重试本轮评估</button>
                 </article>
               </template>
+              <article v-if="transientBranch" class="guided-message" role="status">
+                <div class="guided-message-author">临时分支答疑 · 不计入对话历史</div>
+                <p>{{transientBranch.question}}</p>
+                <div class="guided-rich-text" v-html="renderText(transientBranch.content)"></div>
+                <p class="guided-muted">已回到：{{transientBranch.resume}}<span v-if="transientBranch.profile_updated"> · 已按你的独立表达更新画像</span></p>
+              </article>
             </template>
             <thinking-indicator v-if="sending"></thinking-indicator>
             <thinking-indicator v-else-if="busy" :label="creating || !ready ? '正在准备课程资料…' : '正在保存或处理…'"></thinking-indicator>

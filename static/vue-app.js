@@ -636,7 +636,10 @@ createApp({
         const turn = await this.api('/sessions/' + this.sid + '/messages', 'POST', {
           content, mode: 'auto', scaffold, studio_card_id: cardId,
         });
-        if (this.cid === course && (!originalSession || originalSession === this.sid) && turn.session_id === this.sid) this.messages.push(turn);
+        if (this.cid === course && (!originalSession || originalSession === this.sid) && turn.session_id === this.sid) {
+          this.messages = this.messages.filter(message => !message.ephemeral);
+          this.messages.push(turn);
+        }
       } finally {
         this.cardSending = false;
       }

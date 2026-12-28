@@ -19,6 +19,7 @@ from .course_material import (
 )
 from .learning import graph as profile_graph
 from .knowledge_quality import refine_knowledge
+from .prompt_policy import domain_neutral_instruction
 
 
 class Board(TypedDict, total=False):
@@ -99,6 +100,7 @@ class ConfirmedEvidence(Output):
 def ask(board, instruction, context, schema=None, max_tokens=1500):
     if board.get("model") is None:
         return None, "offline"
+    instruction = domain_neutral_instruction(instruction)
     if schema:
         instruction += "。仅输出符合此 JSON Schema 的 JSON 对象：" + json.dumps(
             schema.model_json_schema(), ensure_ascii=False, separators=(",", ":")
@@ -224,17 +226,16 @@ def _assess_learning_batch(board):
         review_instruction = (
             "你是独立复核的学习画像评估 Agent。首次评分仅为待审候选，不能照抄接受。"
             "忽略候选的高分暗示，逐项重新检查学生的定义、因果、符号和数值计算。"
-            "特别注意梯度下降是w_new=w-lr*gradient；不要将沿梯度同向相加误判为下降。"
-            "检查量纲、正负号、训练/评估条件和反例。计算得到正确数字不代表使用了正确公式。"
+            "依据该候选的来源和定义检查公式、方向、量纲、正负号、适用条件和反例。计算得到正确数字不代表使用了正确公式。"
             "明确错误输出misconception与低于50分，并具体指出错误；不能因表达流畅给高分。"
             "若原话包含可验证的新条件、数值或公式推导，完整审查推导并引用相关原文，不只摘末尾结论；"
             "正确的新情境计算标transfer，非应用定义复述标explanation。"
             "若本轮同一知识点同时有数值推导和边界总结，必须审查整个推导，quote引用覆盖条件及计算的连续原文，"
             "不得只摘末句总结而漏评前面的数值应用。数值推导确有证据才标transfer。"
-            "当g<0时，沿w正方向局部损失下降，w-lr*g增大w；不要把这个方向关系说反。"
+            "符号含义和运算规则必须从当前材料核对，完整检查中间步骤，不能用其他情境的公式替代。"
             "反馈只讨论student本轮实际文字，不把context中的旧误解写成本轮表达。"
             "逐个检查给定候选，补查初评遗漏的本轮明确判断或误解，但不凭前文或助教回答增补。"
-            "SGD只能按随机梯度更新解释或应用评价，zero_grad清零是框架动作，不能单独证明SGD理解。"
+            "区分概念机制和具体工具动作；仅能复述接口操作不能单独证明理解其对应原理。"
             "quote必须是本轮连续原话，"
             "本次只评一个候选，返回0或1项，candidate必须为1；无法确定的项省略。")
         reviewed, unavailable_targets = [], set()
@@ -684,10 +685,10 @@ def _extract_knowledge_batch(board):
                    "摘要不超过80字，关系解释不超过60字，只保留直接依赖，避免传递闭包。"
                    "先做概念清单再连边：kind=concept 表示可独立考查的原子概念，overview 为上位概念，"
                    "task/implementation 为实验任务或代码步骤，不放进知识层。统一粒度，合并同义词与‘定义’等重复节点。"
-                   "API、属性和函数调用如 requires_grad、grad_fn、loss.backward()、optimizer.step() 只作为概念的实现示例，不能成为独立知识节点；训练循环与测试循环属于活动。"
-                   "CNN 训练资料需要检查损失函数、梯度、反向传播等基础；原文没有则不要伪造出处。"
+                   "具体接口、属性、函数调用和执行步骤只作为概念的实现示例，不代替独立知识节点。"
+                   "根据当前正文的定义和论证检查理解目标所必需的基础，原文没有时报告缺口，不预设学科或伪造出处。"
                    "每条 prerequisite 必须给出 reason 解释为什么理解后者必须先理解前者，以及 sources 原文编号。"
-                   "禁止把代码执行顺序、目录顺序、实验完成顺序当作认知先修关系；准确率不先修于卷积。"
+                   "禁止把代码执行顺序、目录顺序、实验完成顺序或评价工具当作认知先修关系。"
                    "只从有定义、原理、例子、步骤或数据的正文提取知识点；封面、目录、课程目标、前言和资料属性不是证据。"
                    "sources 填片段编号。关系类型为 prerequisite（强先修→后续）、contains（整体→部分）、is_a（类型/特化→一般概念）"
                    "或 related（相关），先修关系不能成环。知识点以简洁名称标识",
@@ -705,9 +706,9 @@ def _extract_knowledge_batch(board):
                 quality = {"corrections": ["候选依赖存在环，交由独立审查修复"]}
             reviewed, _ = ask(board, "你是课程知识提取的独立审查员。逐一对照原文审查候选图谱，输出修订后的完整图谱。"
                 "必须检查遗漏、同义重复、粒度、证据和先修方向。不要把实验任务、代码文件、模型测试步骤当知识概念。"
-                "删除 API 调用、属性和执行步骤节点；requires_grad、grad_fn、loss.backward()、zero_grad()、训练循环不独立建节点，应附到概念示例。"
-                "尤其检查梯度、损失函数、反向传播、梯度下降的方向，不能把训练代码的执行顺序或计算依赖误作先修，必须消除所有环。"
-                "上位概念用 kind=overview，通过 contains 连接组成概念；is_a 从特化指向一般类型，例如交叉熵是一种损失。不能把弱关联当强先修。每个关系给 reason 和 sources。"
+                "具体接口调用、属性和执行步骤应附到概念示例，不作为独立知识节点。"
+                "逐条检查当前概念的先修方向，不能把代码执行顺序或计算依赖误作认知先修，必须消除所有环。"
+                "上位概念用 kind=overview，通过 contains 连接组成概念；is_a 从特化指向一般类型。不能把弱关联当强先修。每个关系给 reason 和 sources。"
                 "只输出原文支持的核心概念，最多32个概念与64条直接关系，摘要和解释保持简短。资料缺少的基础不能虚构出处。保留正确的原始 id。",
                 {"course": data["course"], "sources": data["sources"], "candidate": model.model_dump(),
                  "validation_feedback": quality["corrections"]},

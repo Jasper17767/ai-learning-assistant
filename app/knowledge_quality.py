@@ -1,47 +1,37 @@
+import json
 import re
+from pathlib import Path
 from .source_content import knowledge_source
 
+# Subject knowledge is data, never a global instruction or a full-model vocabulary.
+_ONTOLOGY = json.loads((Path(__file__).parent / 'knowledge_data' / 'concept_ontology.json').read_text(encoding='utf-8'))
+QUALITY_VERSION = _ONTOLOGY['version']
+REFERENCE = _ONTOLOGY['reference']
+VOCABULARY = {key: (value[0], tuple(value[1])) for key, value in _ONTOLOGY['vocabulary'].items()}
+DEPENDENCIES = {tuple(pair) for pair in _ONTOLOGY['dependencies']}
+PARTS = {tuple(pair) for pair in _ONTOLOGY['parts']}
+SPECIALIZATIONS = {tuple(pair) for pair in _ONTOLOGY['specializations']}
+FOUNDATIONS = {key: tuple(value) for key, value in _ONTOLOGY['foundations'].items()}
 
-QUALITY_VERSION = 7
-REFERENCE = "https://d2l.ai/"
-VOCABULARY = {
-    "tensor": ("张量", ("张量", "tensor", "tensors")),
-    "data_split": ("数据划分", ("数据划分", "数据集划分", "训练验证测试划分", "训练/验证/测试划分", "data splitting")),
-    "data_leakage": ("数据泄漏", ("数据泄漏", "数据泄漏的防范", "data leakage")),
-    "preprocessing": ("数据预处理", ("数据预处理", "input preprocessing", "data preprocessing")),
-    "learning_rate": ("学习率", ("学习率", "learning rate")),
-    "hyperparameters": ("超参数", ("超参数", "hyperparameters", "hyperparameter")),
-    "forward": ("前向传播", ("前向传播", "forward propagation", "forward pass")),
-    "loss": ("损失函数", ("损失函数", "loss function", "loss functions")),
-    "cross_entropy": ("交叉熵损失", ("交叉熵", "cross-entropy", "cross entropy", "crossentropyloss")),
-    "gradient": ("梯度", ("梯度", "gradient", "gradients")),
-    "backprop": ("反向传播", ("反向传播", "backpropagation", "backward propagation")),
-    "graph": ("计算图", ("计算图", "computation graph", "computational graph")),
-    "optimizer": ("梯度下降", ("梯度下降", "gradient descent")),
-    "sgd": ("随机梯度下降", ("随机梯度下降", "stochastic gradient descent", "sgd")),
-    "optimizer_family": ("优化器", ("优化器", "optimizer", "optimizers")),
-    "convolution": ("卷积层", ("卷积层", "卷积运算", "convolutional layer", "convolution layer", "convolutions")),
-    "pooling": ("池化层", ("池化层", "pooling", "pooling layer")),
-    "max_pooling": ("最大池化", ("最大池化", "max pooling", "maxpooling")),
-    "relu": ("ReLU", ("relu", "relu 激活", "relu激活", "rectified linear unit")),
-    "cnn": ("卷积神经网络", ("卷积神经网络", "cnn", "convolutional neural network", "convolutional neural networks")),
-    "dropout": ("Dropout", ("dropout", "dropout 正则化", "dropout正则化", "dropout regularization", "随机失活", "暂退法")),
-    "overfit": ("过拟合", ("过拟合", "overfitting")),
-    "generalization": ("泛化能力", ("泛化能力", "泛化", "generalization")),
-    "accuracy": ("分类准确率", ("测试准确率", "分类准确率", "accuracy")),
-}
-DEPENDENCIES = {
-    ("tensor", "forward"), ("tensor", "convolution"), ("tensor", "pooling"),
-    ("forward", "loss"), ("loss", "cross_entropy"), ("loss", "backprop"),
-    ("gradient", "backprop"), ("graph", "backprop"), ("gradient", "optimizer"),
-    ("optimizer", "sgd"),
-    ("data_split", "generalization"),
-    ("overfit", "dropout"),
-}
-PARTS = {("convolution", "cnn"), ("pooling", "cnn")}
-SPECIALIZATIONS = {("cross_entropy", "loss"), ("sgd", "optimizer"), ("max_pooling", "pooling"),
-                   ("learning_rate", "hyperparameters")}
-FOUNDATIONS = {"backprop": ("loss", "gradient", "graph"), "optimizer": ("gradient",), "dropout": ("overfit",)}
+
+def refine_graph_relations(output):
+    labels = {node.id: node.label for node in output.concepts}
+    corrections, relations = [], []
+    for relation in output.relations:
+        source, target = labels.get(relation.source, ''), labels.get(relation.target, '')
+        if relation.type == 'prerequisite':
+            for rule in _ONTOLOGY['relation_corrections']:
+                if re.search(rule['source_pattern'], source, re.I) and re.search(rule['target_pattern'], target, re.I):
+                    changes = {'reason': rule['reason']}
+                    if rule.get('reverse'):
+                        changes.update(source=relation.target, target=relation.source)
+                    else:
+                        changes.update(type=rule['type'], reason=rule['reason'] + relation.reason)
+                    relation = relation.model_copy(update=changes)
+                    corrections.append(rule['note'])
+                    break
+        relations.append(relation)
+    return output.model_copy(update={'relations': relations}), corrections
 
 
 def signature(value):

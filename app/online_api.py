@@ -13,7 +13,7 @@ from .online_learning import PASS_THRESHOLD, RUBRIC, STANDARD_VERSION, PROJECT_S
 
 
 pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="course-research")
-ACTIVE = {"queued", "planning", "searching", "collecting", "reviewing_sources", "generating", "evaluating"}
+ACTIVE = {"queued", "planning", "searching", "collecting", "reviewing_sources", "generating", "evaluating", "waiting_github"}
 
 
 class ProjectInput(BaseModel):
@@ -26,16 +26,22 @@ class ResearchInput(BaseModel):
 
 
 def public_job(job, full=False):
-    visible = {key: value for key, value in job.items() if key not in {"sources", "attempts", "evidence_chunks", "draft_document"}}
+    visible = {key: value for key, value in job.items() if key not in {"sources", "attempts", "evidence_chunks", "draft_document", "generation_sources"}}
+    if not full and visible.get("code_examples"):
+        visible["code_examples"] = {**visible["code_examples"], "accepted": [
+            {**example, "files": [{key: value for key, value in file.items() if key != "content"}
+                                    for file in example["files"]]}
+            for example in visible["code_examples"].get("accepted", [])]}
     if full:
         visible.update({key: job.get(key, []) for key in ("sources", "attempts", "evidence_chunks")})
+        visible["generation_sources"] = job.get("generation_sources", {})
     visible["elapsed_seconds"] = round((job.get("finished_at") or time.time()) - job["started_at"], 1)
     return visible
 
 
 def install_research_api(main):
     app, user = main.app, main.user
-    code_files = ("project_path.py", "model.py", "online_api.py", "online_learning.py", "web_sources.py", "knowledge_quality.py", "course_material.py", "learning.py")
+    code_files = ("project_path.py", "code_research.py", "graph_pipeline.py", "model.py", "online_api.py", "online_learning.py", "web_sources.py", "knowledge_quality.py", "course_material.py", "learning.py", "prompt_policy.py", "knowledge_data/concept_ontology.json")
     code_fingerprint = hashlib.sha256(b"".join((main.ROOT / "app" / name).read_bytes() for name in code_files)).hexdigest()
 
     def recover_interrupted_research():
@@ -101,8 +107,6 @@ def install_research_api(main):
                     if intake:
                         job["session_id"] = publish(main, connection, uid, cid, document_id, document, intake, priors)
                     message = "资料与图谱已通过质量验收，课程可开始学习"
-                    if document.get("publication"):
-                        message = "已完成 6 轮，图谱已发布，部分内容待核验"
                     job.update(status="ready", message=message,
                                document_id=document_id, finished_at=time.time(), metrics=metrics)
                     main.update_body(connection, uid, job_id, job)
@@ -147,13 +151,13 @@ def install_research_api(main):
         with main.db() as connection:
             main.lock_course(connection, uid, cid)
             for previous in main.items(connection, uid, "research_run", cid):
-                if previous["status"] in ACTIVE and time.time() - previous["started_at"] < 2400:
+                if previous["status"] == "waiting_github" or (previous["status"] in ACTIVE and time.time() - previous["started_at"] < 2400):
                     main.fail(409, "当前课程已有联网构建任务，请等待完成")
             job = {"goal": goal, "status": "queued", "message": "已提交，准备分析学习目标",
                    "started_at": time.time(), "events": [], "model": "deepseek-flash",
                    "code_fingerprint": code_fingerprint,
                    "standard": STANDARD_VERSION, "rubric": {**RUBRIC, "structure": 10, "provenance": 10, "cognitive_readiness": 10},
-                   "threshold": PASS_THRESHOLD, "comparison": ">"}
+                   "threshold": PASS_THRESHOLD, "comparison": ">="}
             document_id = main.put(connection, uid, "research_document", {"name": "联网研究草稿", "chunks": []}, cid)
             job_id = main.put(connection, uid, "research_run", job, cid)
         pool.submit(execute, uid, cid, job_id, document_id, goal, settings)

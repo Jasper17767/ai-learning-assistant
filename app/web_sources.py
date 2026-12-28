@@ -71,15 +71,27 @@ def checked_url(value):
     return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path or "/", parts.query, ""))
 
 
-def download(url, limit=2_000_000):
+def download(url, limit=2_000_000, headers=None):
+    origin = urlsplit(url).hostname
     for attempt in range(5):
         url = checked_url(url)
+        request_headers = {"User-Agent": "AILearningAssistant/1.0 (educational source verification)", **(headers or {})}
+        if urlsplit(url).hostname != origin:
+            request_headers.pop("Authorization", None)
         with requests.get(url, timeout=(8, 22), stream=True, allow_redirects=False,
-                          headers={"User-Agent": "AILearningAssistant/1.0 (educational source verification)"}) as response:
+                          headers=request_headers) as response:
             if response.is_redirect:
                 url = urljoin(url, response.headers["Location"])
                 continue
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except requests.HTTPError as error:
+                # Preserve a bounded error body before the streaming response is closed.
+                try:
+                    error.response_body = response.raw.read(8192).decode('utf-8', errors='replace')
+                except (OSError, requests.RequestException):
+                    error.response_body = ''
+                raise
             blocks, size = [], 0
             for block in response.iter_content(32768):
                 size += len(block)

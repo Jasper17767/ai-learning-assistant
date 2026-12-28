@@ -71,7 +71,7 @@ def check_reply(data, move, sources, text):
     if any(word in content and word not in move["concept"] for word in move["defer"]):
         return "暂缓引入后续知识"
     if move["action"] == "explain" and not move["already_introduced"] and move["profile"].get("pace") == "分步引导":
-        if re.search(r"torch\.|\[N,|NCHW|DataLoader", content, re.I) and not re.search(r"torch|维度|批次|代码|NCHW", text, re.I):
+        if re.search(r"[A-Za-z_]\w*\.[A-Za-z_]\w*|[A-Za-z_]\w*\([^)]*\)|\[[A-Z]\s*,", content) and not re.search(r"[A-Za-z_]\w*\.[A-Za-z_]\w*|[A-Za-z_]\w*\([^)]*\)|代码|接口|函数", text):
             return "先从可观察的例子解释，不得直接进入框架或维度"
     if move["action"] == "explain" and not data["citations"] and "资料不足" not in content:
         return "给出讲解的真实来源，缺少支持时明确说明资料不足"

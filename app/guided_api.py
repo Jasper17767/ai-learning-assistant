@@ -5,6 +5,7 @@ from typing import Literal
 from fastapi import Depends
 from pydantic import BaseModel, Field
 from .model import reply_metrics
+from .dialogue_branch import classify as classify_mainline, answer as answer_branch
 
 from .agents import ask, Output
 from .course_material import course_material, normalized
@@ -498,7 +499,9 @@ def install_guided_api(app, repo):
             if run["status"] != "ready":
                 fail(409, "请先完成学习初始化")
             signature = fingerprint(p.model_dump(exclude={"version", "workspace_version"}))
-            old = next((t for t in rows(c, u, "guided_turn", cid, sid) if t["request_id"] == p.request_id), None)
+            old = next((t for t in [*rows(c, u, "guided_turn", cid, sid),
+                                   *rows(c, u, "guided_branch_receipt", cid, sid)]
+                        if t["request_id"] == p.request_id), None)
             if old and old["signature"] != signature:
                 fail(409, "请求编号已用于另一条消息")
             if old and old["status"] == "done":
@@ -560,10 +563,11 @@ def install_guided_api(app, repo):
                 "request_task_id": p.task_id,
                 "selection": p.selection.model_dump() if p.selection else None,
                 "section_id": section["id"], "snapshot_id": snapshot_id, "workspace_version": run["workspace_version"],
-                "simulation_id": p.simulation_id, "previous_action": old["previous_action"] if old else run["action"],
+                "simulation_id": p.simulation_id, "previous_action": old.get("previous_action", run["action"]) if old else run["action"],
                 "status": "processing", "committed_version": run["version"], "changes": []}
             if old:
                 turn["id"] = old["id"]
+                c.execute("UPDATE items SET kind='guided_turn' WHERE id=? AND uid=? AND course=?", (turn["id"], u, cid))
                 save(c, u, turn)
             else:
                 turn["id"] = repo["put"](c, u, "guided_turn", turn, cid)
@@ -573,6 +577,47 @@ def install_guided_api(app, repo):
             reports = rows(c, u, "task_review", cid, sid)
             context = workspace_context(run, project_files, baseline, task, reports, selected)
         try:
+            if p.kind == "message":
+                route = classify_mainline(repo["agent_model"](), p.content, run["goal"],
+                    {"section": section["title"], "objective": section["objective"],
+                     "current_question": history[-1]["teacher"] if history else run.get("opening"),
+                     "action": run["action"]}, run["material"]["knowledge"], history)
+                if route["route"] == "branch":
+                    content, branch_status = answer_branch(repo["agent_model"](), p.content, run["goal"],
+                        section["objective"], history, run["material"]["knowledge"])
+                    # Only independently assessed student statements may update the portrait.
+                    with repo["db"]() as c:
+                        documents = rows(c, u, "document", cid)
+                    candidates = repo["assessment_candidates"](documents, p.content, [], None)
+                    try:
+                        assessment = repo["assess_dialogue"](p.content, candidates, history[-3:]) if candidates else None
+                    except (ValueError, OSError):
+                        assessment = None
+                    observations = assessment["data"].get("observations", []) if assessment else []
+                    with repo["db"]() as c:
+                        current, _ = load(c, u, sid, True)
+                        if (current["version"] != run["version"] or current["workspace_version"] != run["workspace_version"]
+                                or (current.get("pending") or {}).get("request_id") != p.request_id):
+                            fail(409, "分支答疑期间学习状态发生变化，请刷新重试")
+                        if observations:
+                            repo["put"](c, u, "branch_profile_evidence", {"session_id": sid,
+                                "observations": observations, "action": "branch_profile"}, cid)
+                        receipt = {"id": turn["id"], "session_id": sid, "request_id": p.request_id,
+                            "signature": signature, "status": "done" if branch_status == "model" else "pending",
+                            "committed_version": current["version"] + 1}
+                        c.execute("UPDATE items SET kind='guided_branch_receipt' WHERE id=? AND uid=? AND course=?",
+                                  (turn["id"], u, cid))
+                        save(c, u, receipt)
+                        current.update(version=current["version"] + 1, pending=None)
+                        save(c, u, current)
+                        if observations:
+                            repo["save_profile"](c, u, cid)
+                        result = state(c, u, current, cid)
+                        result["ephemeral_branch"] = {"question": p.content, "content": content,
+                            "reason": route["reason"], "status": branch_status,
+                            "resume": section["title"], "profile_updated": bool(observations),
+                            "request_id": p.request_id, "history_retained": False}
+                        return repo["ok"](result)
             review = None
             prepared_reports = []
             actions = actions_for(task, project_files)

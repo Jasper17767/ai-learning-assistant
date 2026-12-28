@@ -23,6 +23,7 @@ from .learning import objective
 from .model import completion, model_available, model_context, public_settings, reply_metrics
 from .section_practice import evaluate_practice, plan_practice, predict_code
 from .studio_agents import choose_dialogue
+from .dialogue_branch import classify as classify_mainline, answer as answer_branch
 from .reinforcement import create_reinforcement
 from .teaching_links import concept_sources, related_topics, review_links
 
@@ -196,6 +197,7 @@ def material_status(document):
 
 def learning_events(c, u, cid):
     events = [items(c, u, kind, cid) for kind in ("attempt", "message", "activity", "checkpoint_attempt")]
+    events[2].extend(items(c, u, "branch_profile_evidence", cid))
     # New project evidence also contributes to the existing course-wide portrait.
     turns = {row["id"]: row for row in items(c, u, "guided_turn", cid)}
     for row in items(c, u, "learning_evidence", cid):
@@ -1247,7 +1249,8 @@ def prepare(sid,p,u):
                          **({"code": card["code"], "language": card["language"], "input": card["inputs"],
                              "prediction": card["analysis"]} if card["kind"] == "code" else {})}
                         if card else None)
-        turns = [message for message in history(c,u,cid,sid) if message.get("block_id") == p.block_id
+        main_history = history(c,u,cid,sid)
+        turns = [message for message in main_history if message.get("block_id") == p.block_id
                  and message.get("studio_card_id") == p.studio_card_id]
         previous=turns[-10:]
         query=q
@@ -1304,10 +1307,22 @@ def prepare(sid,p,u):
             "scaffold":FRAMES.get(p.scaffold,""),"block_id":p.block_id,"studio_card_id":p.studio_card_id}
     if card_details:
         result["card_quote"] = card_details
-    return cid, result, {"mode": mode, "role": role, "role_turns": role_turns, "code_context": code_context,
+    request = {"mode": mode, "role": role, "role_turns": role_turns, "code_context": code_context,
                          "role_guard": "。不要代做所属单元的检查点。" if block else "",
                          "refs": refs, "instruction": instruction, "context": context, "fallback": text,
                          "guided_help": bool(block and refs), "answer": q, "candidates": candidates}
+    material = course_material(documents)
+    if material["knowledge"]["nodes"]:
+        focus = ({"title": block["title"], "checkpoint": block["checkpoint"]} if block else
+                 {"last_question": previous[-1]["content"] if previous else "从图谱首阶段开始"})
+        route = classify_mainline(agent_model(), q, [doc.get("goal", "") for doc in documents], focus,
+                                  material["knowledge"], context["history"])
+        if route["route"] == "branch":
+            result.update(ephemeral=True, conversation_scope="branch", resume=focus)
+            request["branch"] = {"focus": focus, "goal": [doc.get("goal", "") for doc in documents],
+                "history": [{"student": row["question"], "teacher": row["content"]} for row in main_history],
+                "knowledge": material["knowledge"]}
+    return cid, result, request
 
 
 def assessment_candidates(documents, text, refs, block=None):
@@ -1343,6 +1358,16 @@ def assess_dialogue(answer, candidates, history):
 
 
 def dialogue(result, request):
+    if branch := request.get("branch"):
+        text, status = answer_branch(agent_model(), request["answer"], branch["goal"], branch["focus"],
+                                      branch["history"], branch["knowledge"])
+        try:
+            evaluation = assess_dialogue(request["answer"], request.get("candidates", []), branch["history"][-3:])
+        except (ValueError, OSError):
+            evaluation = {"data": {"observations": []}}
+        result["observations"] = evaluation["data"].get("observations", [])
+        result["assessment_status"] = status
+        return text + "\n\n已回到图谱学习主线，本次分支问答不加入对话历史。"
     run = run_workflow("dialogue", model=agent_model(), **request)
     result["agent_trace"] = run["trace"]
     evaluation = assess_dialogue(request.get("answer", ""), request.get("candidates", []),
@@ -1362,6 +1387,12 @@ def persist(cid,sid,u,result,text):
         get(c,u,"session",sid)
         if result.get("studio_card_id"):
             get(c, u, "studio_card", result["studio_card_id"], cid)
+        if result.get("conversation_scope") == "branch":
+            if result.get("observations"):
+                put(c, u, "branch_profile_evidence", {"session_id": sid, "action": "branch_profile",
+                    "observations": result["observations"]}, cid)
+                save_profile(c, u, cid)
+            return result
         result["id"]=put(c,u,"message",result,cid)
         save_profile(c, u, cid)
     return result

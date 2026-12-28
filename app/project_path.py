@@ -20,11 +20,11 @@ class Intake(BaseModel):
     def snapshot(self):
         gaps = []
         if self.python == "初次接触":
-            gaps.append("先用日常例子解释数组和索引")
+            gaps.append("先用日常例子解释当前目标所需的最小编程基础")
         if self.pixels != "每个位置的亮度":
-            gaps.append("先观察一个像素，再讨论图像表示")
+            gaps.append("先核对当前任务的具体对象和表示含义，不推定已理解")
         if self.validation != "用没参与训练的样本":
-            gaps.append("用新样本解释独立评价的目的")
+            gaps.append("结合当前目标解释过程反馈与独立结果检查的区别")
         return {**self.model_dump(), "support": gaps,
                 "pace": "分步引导" if gaps or self.vision == "刚开始" else "先尝试再讲解"}
 
@@ -44,7 +44,7 @@ class ProjectPlan(ResearchPlan):
 
     @model_validator(mode="after")
     def order(self):
-        if re.search(r"torch[.]|NCHW|DataLoader|\[N,", self.stages[0].problem, re.I):
+        if re.search(r"[A-Za-z_]\w*\.[A-Za-z_]\w*|[A-Za-z_]\w*\([^)]*\)|\[[A-Z]\s*,", self.stages[0].problem):
             raise ValueError("首个问题应从项目输入和用途出发，暂缓框架细节")
         if self.stages[0].path or not any(s.path for s in self.stages):
             raise ValueError("首阶段先观察具体样例，后续必须有可提交的 Python 实践")
@@ -53,20 +53,20 @@ class ProjectPlan(ResearchPlan):
         for s in self.stages:
             if s.path:
                 s.path = validate_path(s.path)
-            if re.match(r"实现[：:]|实现(学习率|过拟合)$", s.title):
+            if re.match(r"实现[：:]", s.title) or any(s.title == "实现" + concept for concept in self.essential_concepts):
                 raise ValueError("阶段需要可验证的成果")
         return self
 
 
-def design(goal, intake):
+def design(goal, intake, workflow=None, core=None):
     return structured(
-        "从用户想完成的作品出发，先规划3到7个顺序相连的阶段，每阶段消费上一步产出，写清实际问题、产出、学生操作和可观察的验收标准。"
+        "以code_workflow的blocks为流程主线，按相同顺序一块对应一阶段，阶段总数必须一致，标题照抄块标题。从用户想完成的作品出发，规划顺序相连的阶段，每阶段消费上一步产出，写清实际问题、产出、学生操作和可观察的验收标准。"
         "首阶段围绕一份具体输入和期望输出提出一个日常语言问题，不用框架、代码、维度符号或未讲术语，path留空。"
         "后续需提交代码的阶段给相对.py路径，其余留空。最后验证新样本。阶段标题是动宾短语，不能把概念直接当任务。"
-        "区分分类的整图标签、检测的框和分割的逐像素区域，遵循实际目标，不假定数据集、类别数、尺寸或网络。"
+        "按实际目标区分任务对象、输入输出和描述粒度，不假定具体样本、属性数值、工具或实现架构。"
         "再从产出反推必要知识，递归到学生能理解的基础，初测仅用于安排支架，不推定已掌握。"
         "每阶段首次引入1到3个概念，总计6到18个。查询同时覆盖基础定义、任务专属标注与评价、可操作例子。",
-        {"goal": goal, "intake": intake}, ProjectPlan)
+        {"goal": goal, "intake": intake, "code_workflow": workflow, "core_graph": core}, ProjectPlan)
 
 
 class Grounded(Concept):
@@ -144,13 +144,13 @@ def propose(goal, plan, sources, feedback, intake, previous):
             raise ValueError("补丁没有改变候选图谱，请按反馈修正具体节点和关系")
         return graph
     return structured(
-        "按已定阶段从真实资料提取知识图谱。stage为首次需要该概念的阶段编号，从1开始，每阶段1至3个，至少6个。"
+        "以plan.core_graph为核心，按plan.code_workflow逐块补全定义与必要基础，不能遗漏流程块的知识需求。按已定阶段从真实资料提取知识图谱。stage为首次需要该概念的阶段编号，从1开始，每阶段1至3个，至少6个。"
         "概念kind只用concept，按学习者基础补齐理解下一步所需的最小前置知识，首阶段从可观察对象出发。"
         "need说明为什么本阶段需要此知识。项目标题、操作、API均不可作为知识点。同义合并。"
         "每个概念的quote必须连续逐字摘自sources首个编号的原文，保留原语言，8到250字符，需能支持定义。"
         "每条边给reason和来源编号。prerequisite仅从必要基础指向依赖者，至少2条，不可跨阶段倒序；"
         "contains从整体到组成，is_a从具体到一般，related表达有意义的其他联系。勿强行为连通而编造先修。"
-        "数值和数据集属性必须匹配同一对象，不能用另一数据集的相同形状作证。没有依据时在反馈中指出缺口。",
+        "数值和属性必须匹配同一对象，不能用另一对象的相似形式作证。没有依据时在反馈中指出缺口。",
         {"goal": goal, "plan": plan.model_dump(), "intake": intake, "sources": sources,
          "repair": feedback}, Mapped, max_tokens=11000)
 
@@ -245,7 +245,5 @@ def publish(main, c, uid, cid, did, document, intake, priors):
                sections=sections, material=material, priors=priors, completed={}, intake=intake,
                active_section=sections[0]["id"], action="clarify", pending=None, blueprint=blueprint,
                material_version=fingerprint(material), opening=f"我们要完成的项目：{goal}\n\n{stages[0]['problem']}")
-    if document.get("publication"):
-        run["opening"] = "图谱已在第 6 轮后发布，仍有内容待核验。可在项目资料中查看详情。\n\n" + run["opening"]
     put(c, uid, "learning_run", run, cid)
     return sid

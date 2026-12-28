@@ -101,10 +101,13 @@ def test_graph_cannot_pass_by_replacing_all_prerequisites_with_related():
     assert result["checks"]["explicit_prerequisite_dependencies"] is False
 
 
-@pytest.mark.parametrize("points,issues,expected", [(20, [], True), (15, [], False), (20, ["错误先修边"], False)])
+@pytest.mark.parametrize("points,issues,expected", [(20, [], True), (15, [], True), (14.9, [], False), (20, ["错误先修边"], False)])
 def test_strict_score_threshold_and_critical_issue_gate(monkeypatch, points, issues, expected):
     material, chunks = lesson_material()
-    dimensions = [online.Dimension(name=name, points=points if name == "goal_coverage" else maximum, reason="逐项核验") for name, maximum in online.RUBRIC.items()]
+    evidence = dict(target=material["knowledge"]["nodes"][0]["id"], chunk=1,
+                    quote=chunks[0]["snippet"], finding="该原文提供了概念定义，可核查该节点的表述")
+    dimensions = [online.Dimension(name=name, points=points if name == "goal_coverage" else maximum,
+                                  reason="逐项核验", evidence=[evidence]) for name, maximum in online.RUBRIC.items()]
     monkeypatch.setattr(online, "structured", lambda *args, **kwargs: online.SemanticReview(dimensions=dimensions, critical_issues=issues,
         missing_concepts=[], incorrect_relations=[], repair_instructions=[]))
     plan = online.ResearchPlan(title="项目", scope="入门", assumed_background="Python基础", essential_concepts=[str(index) for index in range(6)],
@@ -112,6 +115,32 @@ def test_strict_score_threshold_and_critical_issue_gate(monkeypatch, points, iss
     result = online.evaluate_graph("学习项目", plan, material, chunks, 1)
     assert result["passed"] is expected
     assert result["score"] == 80 + points
+
+
+def test_invalid_quote_retries_with_feedback_and_retains_rejected_review(monkeypatch):
+    material, chunks = lesson_material()
+    evidence = dict(target=material['knowledge']['nodes'][0]['id'], chunk=1,
+                    quote='这不是原文中的连续引文', finding='用于检查评分证据')
+    review = online.SemanticReview(dimensions=[dict(name=key, points=maximum, reason='依据原文检查',
+        evidence=[evidence]) for key, maximum in online.RUBRIC.items()],
+        critical_issues=[], missing_concepts=[], incorrect_relations=[], repair_instructions=[])
+    calls = []
+    def score(instruction, context, schema, **kwargs):
+        calls.append(context)
+        result = review.model_copy(deep=True)
+        if len(calls) > 1:
+            assert context['evidence_validation_errors'] and context['invalid_review']
+            for dimension in result.dimensions:
+                dimension.evidence[0].quote = chunks[0]['snippet']
+        return result
+    monkeypatch.setattr(online, 'structured', score)
+    plan = online.ResearchPlan(title='基础', scope='基础概念', assumed_background='入门',
+        essential_concepts=[str(i) for i in range(6)], search_queries=['a', 'b'],
+        project_deliverables=['解释'], checkpoints=['解释', '应用'])
+    result = online.evaluate_graph('基础目标', plan, material, chunks, 1)
+    assert len(calls) == 2 and result['passed']
+    assert result['evidence_retries'][0]['rejected_review']['dimensions'][0]['evidence'][0]['quote'] == evidence['quote']
+    assert result['semantic']['dimensions'][0]['evidence'][0]['quote'] == chunks[0]['snippet']
 
 
 def test_source_admission_rejects_fabricated_indices_and_low_quality(monkeypatch):

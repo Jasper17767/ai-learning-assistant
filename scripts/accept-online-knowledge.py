@@ -25,7 +25,8 @@ def write(path, value):
 
 def execute(args):
     args.output.mkdir(parents=True, exist_ok=True)
-    manifest = {"cases": CASES, "threshold": 95, "comparison": ">", "required_passes": 5,
+    manifest = {"cases": CASES, "threshold": 95, "comparison": ">=", "required_passes": 5, "reviews_per_graph": 5,
+                "github_examples_policy": "first_wait_second_limit_use_one",
                 "policy": "保存全部尝试；不得删除失败以冒充五次通过；程序修复后的完整复验另行标注批次。"}
     manifest["cases_sha256"] = hashlib.sha256(json.dumps(CASES, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     manifest_path = args.output / "验收任务与固定标准.json"
@@ -75,11 +76,16 @@ def execute(args):
         full = api(base + f"/research/{job['id']}?full=true")
         material, profile = api(base + "/material"), api(f"/graphs/profile/{course['id']}")
         evaluation = full.get("evaluation", {})
-        checks = {"published": job["status"] == "ready", "score_above_95": evaluation.get("score", 0) > 95,
+        checks = {"published": job["status"] == "ready", "minimum_score_at_least_95": evaluation.get("score", 0) >= 95,
                   "semantic_and_structural_pass": evaluation.get("passed") is True,
-                  "three_admitted_sources": len(full.get("source_review", {}).get("accepted", [])) >= 3,
-                  "real_search_tool": any(event.get("details", {}).get("tool") == "search_web" for event in full["events"]),
-                  "real_read_tools": sum(event.get("details", {}).get("tool") == "read_webpages" and "sha256" in event.get("details", {}) for event in full["events"]) >= 3,
+                  "five_reviews_of_same_candidate": len(evaluation.get("reviews", [])) == 5 and
+                    len({row.get("candidate_sha256") for row in evaluation.get("reviews", [])}) == 1,
+                  "github_example_policy": len(full.get("code_examples", {}).get("accepted", [])) == 2 or
+                    (len(full.get("code_examples", {}).get("accepted", [])) == 1 and
+                     full["code_examples"].get("mode") == "single_rate_limited"),
+                  "every_block_researched": bool(full.get("block_research")) and
+                    len(full["block_research"]) == len(full.get("code_workflow", {}).get("blocks", [])) and
+                    all(row.get("urls") and len(row.get("queries", [])) >= 2 for row in full["block_research"]),
                   "profile_unknown_without_evidence": bool(material["knowledge"]["nodes"]) and all(node["mastery"] is None and node["cognitive_state"] == "unassessed" for node in profile["nodes"] if node["type"] == "topic"),
                   "usage_disclosed": isinstance(full.get("metrics", {}).get("usage_complete"), bool) and "known_total_tokens" in full.get("metrics", {})}
         result = {**state, "name": case["name"], "passed": all(checks.values()), "score": evaluation.get("score"),

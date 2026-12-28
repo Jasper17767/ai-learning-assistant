@@ -1,0 +1,319 @@
+{
+  "version": 7,
+  "reference": "https://d2l.ai/",
+  "vocabulary": {
+    "tensor": [
+      "张量",
+      [
+        "张量",
+        "tensor",
+        "tensors"
+      ]
+    ],
+    "data_split": [
+      "数据划分",
+      [
+        "数据划分",
+        "数据集划分",
+        "训练验证测试划分",
+        "训练/验证/测试划分",
+        "data splitting"
+      ]
+    ],
+    "data_leakage": [
+      "数据泄漏",
+      [
+        "数据泄漏",
+        "数据泄漏的防范",
+        "data leakage"
+      ]
+    ],
+    "preprocessing": [
+      "数据预处理",
+      [
+        "数据预处理",
+        "input preprocessing",
+        "data preprocessing"
+      ]
+    ],
+    "learning_rate": [
+      "学习率",
+      [
+        "学习率",
+        "learning rate"
+      ]
+    ],
+    "hyperparameters": [
+      "超参数",
+      [
+        "超参数",
+        "hyperparameters",
+        "hyperparameter"
+      ]
+    ],
+    "forward": [
+      "前向传播",
+      [
+        "前向传播",
+        "forward propagation",
+        "forward pass"
+      ]
+    ],
+    "loss": [
+      "损失函数",
+      [
+        "损失函数",
+        "loss function",
+        "loss functions"
+      ]
+    ],
+    "cross_entropy": [
+      "交叉熵损失",
+      [
+        "交叉熵",
+        "cross-entropy",
+        "cross entropy",
+        "crossentropyloss"
+      ]
+    ],
+    "gradient": [
+      "梯度",
+      [
+        "梯度",
+        "gradient",
+        "gradients"
+      ]
+    ],
+    "backprop": [
+      "反向传播",
+      [
+        "反向传播",
+        "backpropagation",
+        "backward propagation"
+      ]
+    ],
+    "graph": [
+      "计算图",
+      [
+        "计算图",
+        "computation graph",
+        "computational graph"
+      ]
+    ],
+    "optimizer": [
+      "梯度下降",
+      [
+        "梯度下降",
+        "gradient descent"
+      ]
+    ],
+    "sgd": [
+      "随机梯度下降",
+      [
+        "随机梯度下降",
+        "stochastic gradient descent",
+        "sgd"
+      ]
+    ],
+    "optimizer_family": [
+      "优化器",
+      [
+        "优化器",
+        "optimizer",
+        "optimizers"
+      ]
+    ],
+    "convolution": [
+      "卷积层",
+      [
+        "卷积层",
+        "卷积运算",
+        "convolutional layer",
+        "convolution layer",
+        "convolutions"
+      ]
+    ],
+    "pooling": [
+      "池化层",
+      [
+        "池化层",
+        "pooling",
+        "pooling layer"
+      ]
+    ],
+    "max_pooling": [
+      "最大池化",
+      [
+        "最大池化",
+        "max pooling",
+        "maxpooling"
+      ]
+    ],
+    "relu": [
+      "ReLU",
+      [
+        "relu",
+        "relu 激活",
+        "relu激活",
+        "rectified linear unit"
+      ]
+    ],
+    "cnn": [
+      "卷积神经网络",
+      [
+        "卷积神经网络",
+        "cnn",
+        "convolutional neural network",
+        "convolutional neural networks"
+      ]
+    ],
+    "dropout": [
+      "Dropout",
+      [
+        "dropout",
+        "dropout 正则化",
+        "dropout正则化",
+        "dropout regularization",
+        "随机失活",
+        "暂退法"
+      ]
+    ],
+    "overfit": [
+      "过拟合",
+      [
+        "过拟合",
+        "overfitting"
+      ]
+    ],
+    "generalization": [
+      "泛化能力",
+      [
+        "泛化能力",
+        "泛化",
+        "generalization"
+      ]
+    ],
+    "accuracy": [
+      "分类准确率",
+      [
+        "测试准确率",
+        "分类准确率",
+        "accuracy"
+      ]
+    ]
+  },
+  "dependencies": [
+    [
+      "data_split",
+      "generalization"
+    ],
+    [
+      "forward",
+      "loss"
+    ],
+    [
+      "gradient",
+      "backprop"
+    ],
+    [
+      "gradient",
+      "optimizer"
+    ],
+    [
+      "graph",
+      "backprop"
+    ],
+    [
+      "loss",
+      "backprop"
+    ],
+    [
+      "loss",
+      "cross_entropy"
+    ],
+    [
+      "optimizer",
+      "sgd"
+    ],
+    [
+      "overfit",
+      "dropout"
+    ],
+    [
+      "tensor",
+      "convolution"
+    ],
+    [
+      "tensor",
+      "forward"
+    ],
+    [
+      "tensor",
+      "pooling"
+    ]
+  ],
+  "parts": [
+    [
+      "convolution",
+      "cnn"
+    ],
+    [
+      "pooling",
+      "cnn"
+    ]
+  ],
+  "specializations": [
+    [
+      "cross_entropy",
+      "loss"
+    ],
+    [
+      "learning_rate",
+      "hyperparameters"
+    ],
+    [
+      "max_pooling",
+      "pooling"
+    ],
+    [
+      "sgd",
+      "optimizer"
+    ]
+  ],
+  "foundations": {
+    "backprop": [
+      "loss",
+      "gradient",
+      "graph"
+    ],
+    "optimizer": [
+      "gradient"
+    ],
+    "dropout": [
+      "overfit"
+    ]
+  },
+  "relation_corrections": [
+    {
+      "source_pattern": "岭回归|ridge",
+      "target_pattern": "最小二乘|least squares",
+      "reverse": true,
+      "reason": "领域规则推断：岭回归在最小二乘目标上加入L2惩罚，最小二乘是理解该扩展的基础。",
+      "note": "纠正岭回归与最小二乘的先修方向"
+    },
+    {
+      "source_pattern": "交叉验证|cross.validation",
+      "target_pattern": "过拟合|overfit",
+      "type": "related",
+      "reason": "领域规则推断：此处为方法用途或实践条件关联，不是理解目标概念必需的强认知先修。",
+      "note": "将统计方法用途或实践条件从强先修改为相关"
+    },
+    {
+      "source_pattern": "标准化|standardiz",
+      "target_pattern": "岭回归|ridge",
+      "type": "related",
+      "reason": "领域规则推断：此处为方法用途或实践条件关联，不是理解目标概念必需的强认知先修。",
+      "note": "将统计方法用途或实践条件从强先修改为相关"
+    }
+  ]
+}
