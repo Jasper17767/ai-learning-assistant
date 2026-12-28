@@ -1,0 +1,15 @@
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+.pip-cache/
+data/
+.env
+node_modules/
+.ua/
+.venv-macos/
+.DS_Store
+*.log
+*.sqlite3*
+.env.*
+!.env.example
