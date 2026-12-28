@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智学助手</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/workbench.css" />
+  <link rel="stylesheet" href="/assets/guided-workspace.css" />
+  <link rel="stylesheet" href="/assets/model-ui.css" />
+  <link rel="stylesheet" href="/assets/knowledge-graph.css" />
+</head>
+<body>
+<div id="app" v-cloak class="h-screen w-screen bg-[#F9FAFB] text-[#111827]">
+
+  <!-- ============ 认证 ============ -->
+  <section v-if="!token" class="h-full w-full flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white border border-[#E5E7EB] rounded-2xl shadow-sm p-8 fade-in">
+      <div class="flex items-center gap-2.5 mb-6">
+        <div class="w-9 h-9 rounded-lg bg-[#3B5BDB] flex items-center justify-center text-white shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" /></svg>
+        </div>
+        <div>
+          <div class="font-semibold text-[#111827]">智学助手</div>
+          <div class="text-xs text-[#9CA3AF]">计算机视觉 · 项目式学习</div>
+        </div>
+      </div>
+      <p v-if="error" class="text-xs text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-3 py-2 mb-3" role="alert">{{error}}</p>
+      <form @submit.prevent="run(()=>auth($event.submitter?.value||'login'))" class="space-y-3">
+        <div>
+          <label class="block text-[11px] text-[#6B7280] mb-1">用户名</label>
+          <input v-model="username" name="username" autocomplete="username" placeholder="用户名（2–50 个字符）" class="w-full text-sm border border-[#E5E7EB] rounded-lg px-3 py-2 bg-white text-[#111827] focus:outline-none focus:border-[#3B5BDB] focus:ring-2 focus:ring-[#3B5BDB]/10" />
+        </div>
+        <div>
+          <label class="block text-[11px] text-[#6B7280] mb-1">密码</label>
+          <input v-model="password" name="password" type="password" autocomplete="current-password" placeholder="密码（至少 8 个字符）" class="w-full text-sm border border-[#E5E7EB] rounded-lg px-3 py-2 bg-white text-[#111827] focus:outline-none focus:border-[#3B5BDB] focus:ring-2 focus:ring-[#3B5BDB]/10" />
+        </div>
+        <div class="flex gap-2 pt-1">
+          <button type="submit" value="login" :disabled="busy" class="flex-1 px-4 py-2 rounded-xl bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-sm font-medium transition-colors disabled:opacity-55">登录</button>
+          <button type="submit" value="register" :disabled="busy" class="flex-1 px-4 py-2 rounded-xl border border-[#E5E7EB] hover:bg-[#F9FAFB] text-sm font-medium text-[#4B5563] transition-colors disabled:opacity-55">注册</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ 主界面 ============ -->
+  <div v-else class="h-full w-full flex overflow-hidden" data-learning-app :aria-busy="busy">
+
+    <!-- 移动端遮罩 -->
+    <div v-if="navOpen || (page!=='studio' && sourcesOpen)" class="fixed inset-0 bg-black/20 backdrop-blur-[1px] z-20" :class="{'lg:hidden':page!=='studio'}" @click="navOpen=false;sourcesOpen=false"></div>
+
+    <!-- 左侧边栏 -->
+    <aside :inert="page==='studio' && !navOpen" :class="['fixed inset-y-0 left-0 z-30 w-64 bg-white border-r border-[#E5E7EB] flex flex-col shrink-0 transition-transform duration-200', page!=='studio' ? 'lg:static lg:translate-x-0' : '', navOpen ? 'translate-x-0' : '-translate-x-full']">
+      <div class="h-14 px-4 flex items-center justify-between border-b border-[#F3F4F6] shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-7 h-7 rounded-lg bg-[#3B5BDB] flex items-center justify-center text-white">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" /></svg>
+          </div>
+          <span class="font-semibold text-sm tracking-tight text-[#111827]">智学助手</span>
+        </div>
+        <button class="p-1.5 rounded-md text-[#6B7280] hover:bg-[#F3F4F6]" :class="{'lg:hidden':page!=='studio'}" @click="navOpen=false" aria-label="收起侧栏">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- 课程切换 -->
+      <div class="p-3 border-b border-[#F3F4F6]">
+        <div class="text-[11px] font-medium text-[#9CA3AF] px-2 mb-1.5 uppercase tracking-wider">我的项目</div>
+        <div class="space-y-0.5 max-h-52 overflow-y-auto">
+          <button v-for="c in courses" :key="c.id" @click="run(()=>course(c.id))" :class="['w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors', cid===c.id ? 'bg-[#EEF2FF] text-[#3B5BDB] font-medium' : 'text-[#374151] hover:bg-[#F3F4F6]']">
+            <span class="truncate">{{c.name}}</span>
+          </button>
+        </div>
+        <button @click="newProject" class="mt-2 w-full flex items-center px-2.5 py-1.5 rounded-lg text-xs text-[#4B5563] hover:bg-[#F3F4F6] transition-colors">＋ 新建项目</button>
+        <button @click="run(openDocsModal)" class="mt-1 w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[#4B5563] hover:bg-[#F3F4F6] transition-colors">
+          <span class="flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5 text-[#6B7280]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>
+            项目资料库
+          </span>
+          <span class="text-[11px] px-1.5 py-0.5 rounded bg-[#F3F4F6] text-[#6B7280] font-medium">{{docs.length || 0}} 份</span>
+        </button>
+      </div>
+
+      <!-- 核心功能导航 -->
+      <div class="p-3 flex-1 overflow-y-auto">
+        <div class="text-[11px] font-medium text-[#9CA3AF] px-2 mb-1.5 uppercase tracking-wider">核心功能</div>
+        <nav class="space-y-1">
+          <button @click="run(()=>goto('studio'))" :class="navBtnClass('studio')">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 01.865-.501 48.172 48.172 0 003.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z"/></svg>
+            <span>学习工作台</span>
+          </button>
+          <button @click="run(()=>goto('path'))" :class="navBtnClass('path')">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 00-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z"/></svg>
+            <span>项目学习路径</span>
+          </button>
+          <button @click="run(()=>goto('profile'))" :class="navBtnClass('profile')">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/></svg>
+            <span>知识图谱与画像</span>
+          </button>
+          <button @click="modelSettingsOpen=true;navOpen=false" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-[#4B5563] hover:bg-[#F3F4F6] transition-colors">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h12M3 5h2M3 12h12M19 12h2M9 19h12M3 19h2"/><circle cx="7" cy="5" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="7" cy="19" r="2"/></svg>
+            <span>模型与 API Key</span>
+          </button>
+        </nav>
+
+      </div>
+
+      <!-- 底部用户信息 -->
+      <div class="p-3 border-t border-[#F3F4F6] flex items-center justify-between text-xs text-[#6B7280] shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="w-6 h-6 rounded-full bg-[#EEF2FF] text-[#3B5BDB] flex items-center justify-center font-semibold text-[11px] shrink-0">{{username.slice(0,1)}}</div>
+          <span class="font-medium text-[#374151] truncate">{{username}}</span>
+        </div>
+        <button @click="logout" class="text-[11px] text-[#9CA3AF] hover:text-[#6B7280] shrink-0">退出</button>
+      </div>
+    </aside>
+
+    <!-- 主工作区 -->
+    <main class="flex-1 flex flex-col min-w-0 h-full bg-[#F9FAFB]">
+      <header v-if="page==='studio'" class="learning-topbar">
+        <div class="learning-top-left"><button class="learning-brand" @click="navOpen=!navOpen" aria-label="打开导航"><span class="learning-brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m5 5 7 4 7-4M5 12l7 4 7-4M5 5v12l7 4 7-4V5M12 9v12"/></svg></span><span>智学助手</span></button><span class="learning-top-divider"></span><span class="learning-course-name">{{courses.find(c=>c.id===cid)?.name || '新建项目'}}</span><span v-if="workspaceTitle" class="learning-breadcrumb-divider">/</span><strong v-if="workspaceTitle" class="learning-project-name">{{workspaceTitle}}</strong></div>
+        <div class="learning-top-actions"><div id="workspace-layout-controls"></div><button class="learning-top-action" v-if="cid" @click="newProject">＋ 新建项目</button><button class="learning-top-action" v-if="cid && !building" @click="run(openDocsModal)">项目资料</button><button class="learning-top-action" v-if="cid && !building" @click="run(()=>goto('profile'))">知识图谱</button><button class="learning-avatar" @click="navOpen=!navOpen" aria-label="账号与课程导航">{{username.slice(0,1) || '学'}}</button></div>
+      </header>
+      <header v-else class="h-14 bg-white/85 backdrop-blur-sm border-b border-[#E5E7EB] px-4 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button class="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] transition-colors" :class="{'lg:hidden':page!=='studio'}" @click="navOpen=!navOpen" aria-label="打开导航">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
+          </button>
+          <span class="text-sm font-medium text-[#111827] truncate">{{courses.find(c=>c.id===cid)?.name || '学习工作台'}}</span>
+        </div>
+
+        <!-- 动态中心控件 -->
+        <div class="flex items-center min-w-0 overflow-x-auto">
+          <span v-if="page==='studio'" class="text-xs font-medium text-[#4B5563]">学习工作台</span>
+          <span v-else-if="page==='path'" class="text-xs font-medium text-[#4B5563] whitespace-nowrap">项目学习路径</span>
+          <span v-else-if="page==='profile'" class="text-xs font-medium text-[#4B5563] whitespace-nowrap">知识图谱与画像</span>
+        </div>
+
+        <!-- 来源依据 -->
+        <div class="flex items-center gap-2 min-w-[88px] justify-end">
+          <button v-if="activeSources.length" @click="sourcesOpen ? sourcesOpen=false : showSources(activeSources,0)" :aria-expanded="sourcesOpen" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#E5E7EB] bg-white text-[#4B5563] hover:bg-[#F9FAFB] transition-colors">
+            <svg class="w-3.5 h-3.5 text-[#3B5BDB]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244"/></svg>
+            <span class="hidden sm:inline">来源依据</span>
+            <span class="text-[11px] bg-[#EEF2FF] text-[#3B5BDB] px-1.5 rounded-full">{{activeSources.length}}</span>
+          </button>
+        </div>
+      </header>
+
+      <button v-if="researchJob?.publication && !building" @click="docsOpen=true" class="text-xs text-[#B45309]">图谱已发布 · 部分内容待核验，点击查看详情</button>
+      <p v-if="error" class="mx-4 mt-3 text-xs text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] rounded-lg px-3 py-2" role="alert">{{error}}</p>
+      <p v-if="busy" class="mx-4 mt-3 text-xs text-[#6B7280]" role="status">处理中…</p>
+
+      <div class="flex-1 min-h-0 overflow-hidden">
+        <section v-if="!cid || building" class="pf-shell">
+          <div class="pf-card">
+            <div class="pf-track"><span v-for="(item,i) in ['定义项目','学习起点','构建项目']" :key="item" :class="{on:(building?3:setupStep)>=i+1}">{{i+1}}　{{item}}</span></div>
+            <template v-if="building">
+              <h1>{{researchJob?.goal || '正在准备项目'}}</h1>
+              <p role="status">{{researchJob?.message}} · {{Math.floor(researchJob?.elapsed_seconds || 0)}} 秒</p>
+              <details v-if="researchJob?.repair_status" open>
+                <summary>第 {{researchJob.repair_status.round}} 轮 · 累计 {{researchJob.repair_status.sources}} 篇资料</summary>
+                <p>图谱评分 {{researchJob.repair_status.scores.join(' → ') || '尚未进入语义评分'}} · 保留版本得分 {{researchJob.best_evaluation?.score ?? '—'}}</p>
+                <p v-for="item in researchJob.repair_status.issues" :key="item">{{item}}</p>
+              </details>
+              <ol v-if="researchJob?.plan?.stages"><li v-for="step in researchJob.plan.stages" :key="step.title"><strong>{{step.title}}</strong><small>{{step.output}}</small></li></ol>
+              <p v-if="researchPoll">正在核对资料和知识依赖，完成后自动打开工作台。你也可以稍后回来。</p>
+              <div class="pf-actions"><button @click="newProject">新建其他项目</button><button v-if="!researchPoll" @click="run(()=>course(cid))">刷新进度</button>
+                <button class="pf-primary" v-if="['failed','interrupted'].includes(researchJob?.status)" @click="draftGoal=researchJob.goal;answers=Object.fromEntries(questions.map(q=>[q[0],researchJob.intake[q[0]]]));building=false;cid=0;setupStep=1">调整后重试</button></div>
+            </template>
+            <form v-else-if="setupStep===1" @submit.prevent="setupStep=2;error=''">
+              <h1>你想让计算机看懂什么？</h1>
+              <p>写下你手里的图像、希望得到的结果，以及你想学会的技能。</p>
+              <textarea v-model="draftGoal" rows="4" maxlength="1200" aria-label="项目目标" placeholder="例如，给一张街景照片，标出每个像素属于道路、建筑还是行人，并检查边界是否准确。"></textarea>
+              <div class="pf-examples"><button type="button" v-for="item in ['对照片进行分类，检验新图片的识别效果','用图像分割找出道路区域，并评价预测边界','检测图像中的物体，画出位置并统计数量']" :key="item" @click="draftGoal=item">{{item}}</button></div>
+              <div class="pf-actions"><button type="button" @click="modelSettingsOpen=true">模型设置</button><button class="pf-primary" :disabled="busy || draftGoal.trim().length<4">了解我的学习起点 →</button></div>
+              <div v-if="courses.length" class="pf-recent"><strong>继续已有项目</strong><button type="button" v-for="item in courses.slice(-4).reverse()" :key="item.id" @click="run(()=>course(item.id))">{{item.name}}　→</button></div>
+            </form>
+            <form v-else @submit.prevent="run(submitProject)">
+              <h1>从你熟悉的地方开始</h1><p>{{draftGoal}}</p>
+              <fieldset v-for="[key,label,options] in questions" :key="key"><legend>{{label}}</legend>
+                <label v-for="option in options" :class="{chosen:answers[key]===option}"><input type="radio" v-model="answers[key]" :name="key" :value="option" required> {{option}}</label>
+              </fieldset>
+              <p>初测仅用于调整讲解，后续通过实践验证。构建使用 DeepSeek 联网检索，会发送目标和初测选项，请勿填写私密信息。</p>
+              <div class="pf-actions"><button type="button" @click="setupStep=1">上一步</button><button type="button" @click="modelSettingsOpen=true">模型设置</button><button class="pf-primary" :disabled="busy || !questions.every(q=>answers[q[0]])">构建项目并开始学习 →</button></div>
+            </form>
+          </div>
+        </section>
+        <template v-else>
+          <guided-workspace v-if="page==='studio'" :key="cid" :course-id="cid" :course-name="courses.find(c=>c.id===cid)?.name" :api="api" :focus-concept="learningConcept"
+            @new-project="newProject" @documents="run(openDocsModal)" @project-title="workspaceTitle=$event" @profile="run(()=>goto('profile'))"></guided-workspace>
+
+          <!-- ============ 项目学习路径 ============ -->
+          <section v-else-if="page==='path'" class="h-full overflow-y-auto px-4 py-6">
+            <div class="max-w-3xl mx-auto space-y-5 fade-in">
+              <div v-if="material?.plan.nodes.length" class="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
+                <h2 class="text-base font-semibold text-[#111827]">项目阶段</h2>
+                <details v-for="(lesson,index) in material.plan.nodes" :key="lesson.id" class="rounded-xl border border-[#E5E7EB] px-3 py-2.5 text-sm">
+                  <summary class="cursor-pointer font-medium text-[#111827]">{{index+1}}. {{lesson.title}}
+                    <span class="ml-2 text-xs text-[#6B7280]">{{lesson.stage}} · {{lesson.minutes}} 分钟</span>
+                  </summary>
+                  <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-xs leading-relaxed">
+                    <dt class="text-[#6B7280]">目标</dt><dd>{{lesson.objective}}</dd>
+                    <dt class="text-[#6B7280]">导入</dt><dd>{{lesson.hook}}</dd>
+                    <dt class="text-[#6B7280]">活动与产出</dt><dd>{{lesson.activity}}</dd>
+                    <dt class="text-[#6B7280]">检查点</dt><dd>{{lesson.checkpoint}}</dd>
+                    <dt class="text-[#6B7280]">离课反思</dt><dd>{{lesson.exit_ticket}}</dd>
+                    <dt class="text-[#6B7280]">知识点</dt><dd>{{lessonConcepts(lesson).map(node=>node.label).join('、')}}</dd>
+                  </dl>
+                </details>
+              </div>
+              <button v-if="!material?.plan.nodes.length" @click="run(openDocsModal)" class="text-sm text-[#3B5BDB] hover:underline">从课程资料生成知识图谱和教案</button>
+
+              <div v-if="!courses.find(c=>c.id===cid)?.project_first" class="bg-white border border-[#E5E7EB] rounded-2xl p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+                <label class="block text-[11px] text-[#6B7280] mb-1">学习目标</label>
+                <div class="flex gap-2">
+                  <input v-model="topic" @keydown.enter="run(goal)" placeholder="描述你想达成的学习目标，系统将拆解为技能路径" class="flex-1 text-sm border border-[#E5E7EB] rounded-lg px-3 py-2 bg-white text-[#111827] focus:outline-none focus:border-[#3B5BDB]" />
+                  <button @click="run(goal)" :disabled="busy || !topic.trim()" class="px-4 py-2 rounded-xl bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-sm font-medium transition-colors disabled:opacity-55">拆解学习目标</button>
+                </div>
+              </div>
+
+              <div v-for="g in goals" :key="g.id" class="bg-white border border-[#E5E7EB] rounded-2xl p-5 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span class="text-[11px] font-medium text-[#3B5BDB] bg-[#EEF2FF] px-2 py-0.5 rounded-full">目标 → 缺口 → 路径闭环</span>
+                    <h2 class="text-base font-semibold text-[#111827] mt-1.5">{{g.goal}} <span class="text-[11px] font-normal text-[#9CA3AF]">v{{g.version||1}}</span></h2>
+                  </div>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <button @click="run(()=>path(g,'save'))" class="px-3 py-1.5 rounded-xl bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-xs font-medium">{{g.confirmed ? '保存进度' : '确认技能与路径'}}</button>
+                    <button v-if="g.confirmed" @click="run(()=>path(g,'preview'))" class="px-3 py-1.5 rounded-xl border border-[#E5E7EB] hover:border-[#3B5BDB] text-xs font-medium text-[#111827] transition-colors">预览重排</button>
+                  </div>
+                </div>
+
+                <div v-if="g.agent_trace" class="flex flex-wrap items-center gap-1.5 text-[10px] text-[#6B7280]">
+                  <span class="font-medium text-[#374151]">智能体链路</span>
+                  <template v-for="(step,stepIndex) in g.agent_trace" :key="stepIndex">
+                    <span class="px-1.5 py-0.5 rounded bg-[#F3F4F6]">{{step.agent}}</span>
+                    <span v-if="stepIndex < g.agent_trace.length-1" class="text-[#D1D5DB]">→</span>
+                  </template>
+                  <span v-if="g.simulation" class="ml-1 text-[#3B5BDB]">{{g.simulation.recommendation}}</span>
+                </div>
+
+                <div class="space-y-2.5">
+                  <div v-for="(n,idx) in g.nodes" :key="n.id" class="flex items-start justify-between gap-4 p-3 rounded-xl border border-[#E5E7EB]">
+                    <div class="flex items-start gap-3 min-w-0 flex-1">
+                      <div class="w-7 h-7 rounded-full bg-[#F3F4F6] text-[#374151] text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5">{{idx+1}}</div>
+                      <div class="min-w-0 flex-1">
+                        <input v-model="n.label" :disabled="g.confirmed" aria-label="技能名称" class="text-sm font-semibold text-[#111827] w-full bg-transparent border border-transparent rounded px-1 focus:outline-none focus:border-[#3B5BDB]" />
+                        <div class="text-[11px] text-[#9CA3AF] mt-0.5">目标熟练度 {{n.required ?? 80}} ／ 当前 {{n.current ?? '待评估'}}</div>
+                        <button v-if="g.confirmed && n.status!=='done'" @click="run(()=>goalContent(g,n))" class="mt-1 text-[11px] text-[#3B5BDB] hover:underline">生成此节点学习内容</button>
+                        <button v-if="g.confirmed && n.concept_id" @click="run(()=>goalBlock(n))" class="mt-1 ml-2 text-[11px] text-[#3B5BDB] hover:underline">查看关联学习单元</button>
+                      </div>
+                    </div>
+                    <label class="flex items-center gap-1.5 text-[11px] text-[#6B7280] shrink-0 cursor-pointer">
+                      <input type="checkbox" :checked="n.checked ?? n.status==='done'" @change="n.checked=$event.target.checked" :disabled="!g.confirmed" class="accent-[#3B5BDB]" />完成
+                    </label>
+                  </div>
+                </div>
+
+                <div v-if="output && output.goal_id===g.id" class="p-3 rounded-xl bg-[#EEF2FF]/40 border border-[#EEF2FF] space-y-2 fade-in">
+                  <div v-if="output.labels" class="text-xs text-[#374151]">建议重排顺序：<span class="font-medium text-[#111827]">{{output.labels.join(' → ')}}</span></div>
+                  <div v-if="output.simulation" class="text-xs text-[#6B7280]">{{output.simulation.recommendation}}</div>
+                  <div v-if="output.content" class="text-sm text-[#374151] whitespace-pre-wrap">{{output.content}}</div>
+                  <div v-if="output.checkpoint" class="text-xs font-medium text-[#111827]">思考题：{{output.checkpoint}}</div>
+                  <div v-if="output.citations?.length" class="flex flex-wrap gap-1">
+                    <button v-for="(ref,i) in output.citations" :key="i" @click="showSources(output.citations,i)" class="cite-chip">[{{i+1}}] {{ref.document}} · {{ref.section}}</button>
+                  </div>
+                  <div v-if="output.agent_trace" class="flex flex-wrap items-center gap-1 text-[10px] text-[#6B7280]">
+                    <span class="font-medium">智能体链路</span>
+                    <template v-for="(step,i) in output.agent_trace" :key="i">
+                      <span class="px-1.5 py-0.5 rounded bg-white border border-[#E5E7EB]">{{step.agent}}</span>
+                      <span v-if="i<output.agent_trace.length-1">→</span>
+                    </template>
+                  </div>
+                  <button v-if="output.order" @click="run(()=>path(g,'apply'))" class="px-3 py-1.5 rounded-lg bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-xs font-medium">确认应用调整</button>
+                </div>
+              </div>
+
+              <div v-if="!goals.length" class="text-center text-sm text-[#9CA3AF] py-8">尚未创建学习目标。输入目标并点击「拆解学习目标」开始。</div>
+            </div>
+          </section>
+
+          <section v-else-if="page==='profile'" class="kg-page">
+            <knowledge-graph :key="cid" :material="material" :profile="profile" :documents="docs" :loading="busy" :error="error"
+              @sources="showSources($event,0)" @new-project="newProject" @documents="run(openDocsModal)" @refresh="run(refreshGraph)"
+              @learn="run(()=>learnConcept($event))"></knowledge-graph>
+          </section>
+        </template>
+      </div>
+    </main>
+
+    <!-- 来源依据抽屉 -->
+    <aside v-if="page!=='studio' && sourcesOpen && activeSources.length" class="fixed lg:static inset-y-0 right-0 z-30 w-80 bg-white border-l border-[#E5E7EB] flex flex-col shrink-0">
+      <div class="h-14 px-4 flex items-center justify-between border-b border-[#F3F4F6] shrink-0">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-semibold text-[#111827]">来源依据</span>
+          <span class="text-[11px] text-[#9CA3AF]">可追溯片段</span>
+        </div>
+        <button @click="sourcesOpen=false" class="p-1.5 rounded-md text-[#6B7280] hover:bg-[#F3F4F6]" aria-label="关闭来源栏">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="flex-1 overflow-y-auto p-4 space-y-3">
+        <div v-for="(r,i) in activeSources" :key="i" :class="['p-3.5 rounded-xl border transition-all', i===sourceIndex ? 'border-[#3B5BDB] bg-[#EEF2FF]/30 ring-2 ring-[#3B5BDB]/10' : 'border-[#E5E7EB] bg-[#F9FAFB]']">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-[#111827] min-w-0">
+              <span class="w-4 h-4 rounded bg-[#3B5BDB] text-white text-[10px] flex items-center justify-center shrink-0">{{i+1}}</span>
+              <span class="truncate">{{r.document}}</span>
+            </span>
+          </div>
+          <div class="text-[11px] text-[#6B7280] mb-2">{{r.section}}{{r.chunk ? ' · 片段 '+r.chunk : ''}}</div>
+          <a v-if="r.url?.startsWith('https://')" :href="r.url" target="_blank" rel="noopener noreferrer" class="mb-2 block text-xs text-[#3B5BDB] underline">打开课程原文 ↗</a>
+          <p class="text-xs text-[#374151] leading-relaxed bg-white p-2.5 rounded-lg border border-[#F3F4F6]">{{r.snippet}}</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 项目资料库弹窗 -->
+    <div v-if="docsOpen" class="fixed inset-0 z-40 flex items-center justify-center bg-black/25 backdrop-blur-[1px] p-4" @click.self="docsOpen=false">
+      <div role="dialog" aria-modal="true" aria-labelledby="docs-title" class="bg-white rounded-2xl border border-[#E5E7EB] shadow-xl w-full max-w-md overflow-hidden fade-in">
+        <div class="px-5 py-4 border-b border-[#F3F4F6] flex items-center justify-between">
+          <div class="min-w-0">
+            <h3 id="docs-title" class="text-sm font-semibold text-[#111827]">项目资料与构建记录</h3>
+            <p class="text-xs text-[#6B7280] mt-0.5">{{courses.find(c=>c.id===cid)?.name || ''}}</p>
+          </div>
+          <button @click="docsOpen=false" class="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] shrink-0" aria-label="关闭">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="p-4 space-y-3 max-h-[70vh] overflow-y-auto">
+          <button class="text-sm text-indigo-700" @click="newProject">＋ 以新的目标构建项目</button>
+          <section v-if="researchJob" class="space-y-2 rounded-xl border border-[#E5E7EB] p-3" aria-live="polite">
+            <div role="status" class="flex items-center gap-2 text-xs text-[#3B5BDB]"><span v-if="researchPoll" class="inline-block h-3 w-3 animate-spin rounded-full border-2 border-[#DBE4FF] border-t-[#3B5BDB]"></span>{{researchJob.message}}</div>
+            <p class="text-[11px] text-[#6B7280]">DeepSeek Flash · {{researchJob.elapsed_seconds || researchElapsed || 0}} 秒<span v-if="researchJob.metrics"> · {{researchJob.metrics.total_tokens ?? '用量不完整'}} Token</span></p>
+            <details open v-if="researchJob.publication" class="text-xs text-[#B45309]">
+              <summary>{{researchJob.publication.mode==='outline' ? '依据项目计划发布，未完成外部核验' : '已发布第 '+researchJob.publication.selected_round+' 轮候选图谱，待核验'}}</summary>
+              <p v-for="(issue,i) in researchJob.publication.issues" :key="i">{{issue}}</p>
+            </details>
+            <p v-if="researchJob.evaluation" class="text-xs font-medium">图谱评分 {{researchJob.evaluation.score}} / 100 · {{researchJob.publication ? '待核验' : researchJob.status==='ready' ? '验收通过' : '待修复'}}（{{researchJob.evaluation.comparison || '>'}} {{researchJob.evaluation.threshold || 95}} 分，且须通过结构、分项和关键缺陷检查）</p>
+            <p v-if="researchJob.status==='failed'" role="alert" class="text-xs text-[#B45309]">本次未发布课程，可调整目标后重试。审查与失败记录已保留。</p>
+            <details class="text-xs text-[#4B5563]"><summary class="cursor-pointer">查看搜集与审查记录</summary><ol class="mt-2 space-y-1"><li v-for="(event,index) in researchJob.events" :key="index">{{index+1}}. {{event.message}}</li></ol></details>
+            <details v-if="researchJob.source_review" class="text-xs text-[#4B5563]"><summary class="cursor-pointer">课程资料与评分</summary><div v-for="source in (researchJob.source_review.bank_sources || researchJob.source_review.accepted)" :key="source.url" class="mt-2"><a :href="source.url" target="_blank" rel="noopener noreferrer" class="text-[#3B5BDB] underline">{{source.title}}</a><span> · {{source.score}} 分</span><p>{{source.rationale}}</p></div><p v-for="source in researchJob.source_review.rejected" :key="source.url" class="mt-1 text-[#B45309]">未采用：{{source.title || source.url}} · {{source.reason}}</p></details>
+            <button v-if="researchJob.status==='ready'" @click="run(viewDocumentGraph)" class="text-xs font-medium text-[#3B5BDB]">查看知识图谱与认知状态 →</button>
+          </section>
+          <p v-if="generatingMaterial" role="status" class="text-xs text-[#3B5BDB]">正在处理资料并生成知识图谱、教案和画像，请稍候。</p>
+          <p v-if="!cid" class="text-xs text-[#6B7280] py-6 text-center">请先定义项目目标。</p>
+          <p v-else-if="docsLoading" role="status" class="text-xs text-[#6B7280]">正在加载资料……</p>
+          <div v-else-if="docsError" class="flex items-center justify-between gap-2 text-xs">
+            <span role="alert" class="text-[#B45309]">{{docsError}}</span>
+            <button @click="run(openDocsModal)" class="text-[#3B5BDB] shrink-0">重新加载</button>
+          </div>
+          <div v-else-if="!docs.length" class="text-xs text-[#9CA3AF] py-3 text-center">从项目目标开始准备资料。</div>
+          <div v-for="d in docs" :key="d.id" class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-[#E5E7EB] bg-white">
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-[#111827] truncate">{{d.name}}</div>
+              <div class="text-[11px] text-[#6B7280] mt-0.5">{{d.chunks}} 个片段 <span v-if="d.statusLabel">· {{d.statusLabel}}</span></div>
+            </div>
+            <div class="flex items-center shrink-0 gap-2">
+              <button v-if="d.graph_status==='ready'" @click="run(viewDocumentGraph)" :disabled="busy" class="text-xs text-[#3B5BDB] disabled:opacity-50">查看图谱</button>
+              <button v-if="d.graph_status==='ready'" @click="run(()=>generateFromMaterial('/courses/'+cid+'/documents/'+d.id+'/graph?force=true'))" :disabled="busy" class="text-xs text-[#3B5BDB] disabled:opacity-50">重新构建图谱</button>
+              <button v-else @click="run(()=>generateFromMaterial('/courses/'+cid+'/documents/'+d.id+'/graph'))" :disabled="busy"
+                class="text-xs text-[#3B5BDB] disabled:opacity-50">{{d.graph_status==='pending' ? '生成图谱' : d.graph_status==='generating' ? '检查状态' : '重试'}}</button>
+              <button @click="run(()=>deleteDoc(d))" :disabled="busy" class="text-[11px] text-[#9CA3AF] hover:text-[#B45309]">删除</button>
+            </div>
+          </div>
+        </div>
+        <div class="px-5 py-3 bg-[#F9FAFB] border-t border-[#F3F4F6] flex items-center justify-between">
+          <span class="text-[11px] text-[#9CA3AF]">也可选用已有教学文件</span>
+          <label v-if="cid" class="px-3 py-1.5 rounded-lg bg-[#3B5BDB] hover:bg-[#364FC7] text-white text-xs font-medium transition-colors cursor-pointer">
+            补充本地资料
+            <input type="file" accept=".pdf,.docx,.md,.txt" class="hidden" :disabled="busy" @change="run(()=>upload($event))" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <model-settings v-if="modelSettingsOpen" :api="api" @close="modelSettingsOpen=false"></model-settings>
+
+    <!-- Toast 提示 -->
+    <div v-if="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-[#111827] text-white text-xs font-medium shadow-lg fade-in">{{toast}}</div>
+  </div>
+</div>
+<script type="module" src="/assets/vue-app.js"></script>
+</body>
+</html>
