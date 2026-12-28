@@ -44,7 +44,7 @@ export function renderLearningText(text) {
 export const GuidedWorkspace = {
   components: {WorkIcon, ReplyMetrics, ThinkingIndicator},
   props: {courseId: Number, courseName: String, api: Function, focusConcept: String},
-  emits: ['documents', 'project-title', 'profile'],
+  emits: ['new-project', 'documents', 'project-title', 'profile'],
   data: () => ({sessions: [], documents: [], sid: 0, state: null, legacy: [], legacyMode: false,
     busy: false, error: '', notice: '', pane: 'dialogue', creating: false, title: '', goal: '', selectedDocs: [],
     input: '', drafts: {}, selectedFile: 0, entry: '', simulationInput: '', attached: null, simulation: null,
@@ -296,7 +296,7 @@ export const GuidedWorkspace = {
       if (section.status === 'locked') return;
       this.apply(await this.api(this.url('/sections/activate'), 'POST', {section_id: section.id, version: this.state.version}));
       this.pane = 'dialogue';
-      this.notice = '已进入“' + section.title + '”。可以回答本节目标，或提出你遇到的问题。';
+      this.notice = '已进入“' + section.title + '”。' + (section.problem || '可以回答本节目标，或提出你遇到的问题。');
     },
     edit(event) {
       if (!this.file) return;
@@ -446,11 +446,11 @@ export const GuidedWorkspace = {
           <button class="guided-icon guided-collapse" @click="collapsed=!collapsed" :aria-label="collapsed?'展开学习目录':'收起学习目录'" :title="collapsed?'展开学习目录':'收起学习目录'"><work-icon name="panel"/></button>
         </div>
         <div v-if="pickerOpen" class="guided-project-menu">
-          <p class="guided-muted">当前课程的学习项目</p><button v-for="s in sessions.filter(s=>s.guided)" :key="s.id" :disabled="busy" :class="{'is-selected':sid===s.id}" @click="perform(()=>choose(s.id))">{{s.title}}<work-icon v-if="sid===s.id" name="check"/></button>
+          <p class="guided-muted">学习记录</p><button v-for="s in sessions.filter(s=>s.guided)" :key="s.id" :disabled="busy" :class="{'is-selected':sid===s.id}" @click="perform(()=>choose(s.id))">{{s.title}}<work-icon v-if="sid===s.id" name="check"/></button>
         </div>
         <div class="guided-index-content">
-          <button class="guided-new" :disabled="busy" @click="openCreate"><work-icon name="plus"/>新建学习对话</button>
-          <div class="guided-section-label"><span>学习路径</span><small>{{state?.sections.length ? activeIndex+' / '+state.sections.length : '待开始'}}</small></div>
+          <button class="guided-new" :disabled="busy" @click="$emit('new-project')"><work-icon name="plus"/>新建项目</button>
+          <div class="guided-section-label"><span>项目阶段</span><small>{{state?.sections.length ? activeIndex+' / '+state.sections.length : '待开始'}}</small></div>
           <div class="guided-lessons">
             <p v-if="!sid" class="guided-muted">填写学习目标，自动搜集课程资料后开始学习。</p>
             <div v-for="(s,i) in state?.sections || []" :key="s.id" class="guided-section-row">
@@ -468,10 +468,16 @@ export const GuidedWorkspace = {
       </aside>
       <main class="guided-dialogue">
         <header class="guided-head"><div class="guided-heading-text"><div class="guided-eyebrow">学习对话{{active?' / 第 '+String(activeIndex).padStart(2,'0')+' 小节':''}}</div><h2>{{active?.title || (legacyMode?'历史学习记录':'从项目目标开始学习')}}</h2></div><button v-if="active" class="guided-score" @click="showScore" aria-label="查看掌握度详情"><work-icon name="chart"/><span>掌握度</span><strong>{{active.coverage?active.score:'待诊断'}}<small v-if="active.coverage"> / 100</small></strong></button></header>
+        <details class="pf-current" v-if="active?.problem && state.intake">
+          <summary>本阶段产出 · {{active.objective}}</summary><p>{{active.problem}}</p><p>{{active.activity}}</p>
+          <p v-for="item in active.criteria" :key="item">✓ {{item}}</p>
+          <p>学习起点 · {{state.intake.python}} / {{state.intake.vision}} · {{state.intake.style}} · {{state.intake.pace}}</p>
+          <p v-for="tip in state.intake.support" :key="tip">{{tip}}</p>
+        </details>
         <div v-if="ready && !legacyMode" class="guided-task-bar"><button v-if="activeTask" @click="openDialog('projectDialog')"><work-icon name="code"/><span>当前：{{activeTask.title}}<small>{{taskLabel(activeTask.status)}}</small></span><work-icon name="down"/></button><span v-else class="guided-muted">{{state.blueprint?'先理解当前小节，再逐步完成项目代码。':'为当前项目补充代码任务计划。'}}</span><button v-if="state.blueprint" class="guided-text-button" @click="openDialog('projectDialog')">项目要求</button><button v-else class="guided-text-button" :disabled="busy" @click="perform(prepareProject)">生成项目计划</button></div>
         <div ref="log" class="guided-log" role="log" aria-label="学习对话记录" :aria-busy="busy" @scroll="onLogScroll">
           <div class="guided-chat-inner">
-            <div v-if="!sid" class="guided-welcome"><span class="guided-welcome-icon"><work-icon name="spark"/></span><span class="guided-eyebrow">项目式学习</span><h2>带着一个目标，<br>逐步完成你的项目</h2><p>从你已有的理解出发，在对话与实践中发现问题、完善思路。</p><button class="guided-primary" :disabled="busy" @click="openCreate">创建学习对话<work-icon name="arrow"/></button><button class="guided-text-button" @click="$emit('documents')">填写目标并自动准备课程</button></div>
+            <div v-if="!sid" class="guided-welcome"><span class="guided-welcome-icon"><work-icon name="spark"/></span><span class="guided-eyebrow">项目式学习</span><h2>带着一个目标，<br>逐步完成你的项目</h2><p>从你已有的理解出发，在对话与实践中发现问题、完善思路。</p><button class="guided-primary" :disabled="busy" @click="$emit('new-project')">新建项目<work-icon name="arrow"/></button><button class="guided-text-button" @click="$emit('documents')">查看项目资料</button></div>
             <template v-if="legacyMode"><p class="guided-muted">历史会话只读保留。新建学习对话即可使用项目工作区。</p><template v-for="t in legacy" :key="t.id"><article class="guided-message is-student"><div class="guided-message-author">我</div><p>{{t.question}}</p></article><article class="guided-message"><div class="guided-message-author"><span class="guided-tutor-icon"><work-icon name="spark"/></span>历史回复</div><div class="guided-rich-text" v-html="renderText(t.content)"></div><reply-metrics :metrics="t.metrics"></reply-metrics></article></template></template>
             <template v-if="state">
               <div class="guided-day-divider"><span>围绕目标，一步一步来</span></div>

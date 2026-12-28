@@ -48,7 +48,7 @@ class SemanticReview(Output):
 
 def needs_code_project(run):
     return any(s["programming"] for s in run["sections"]) or bool(re.search(
-        r"Python|CNN|MNIST|手写数字|卷积神经网络|编写|代码|开发|(?:构建|建立|训练).{0,8}模型", run["goal"], re.I))
+        r"Python|CNN|图像|分割|检测|视觉|卷积神经网络|编写|代码|开发|(?:构建|建立|训练).{0,8}模型", run["goal"], re.I))
 
 
 def fallback_plan(run):
@@ -59,13 +59,14 @@ def fallback_plan(run):
     if not programming:
         return None
     def section_for(words):
-        return max(programming, key=lambda s: sum(word in (s["title"] + s["objective"]) for word in words))["id"]
-    if re.search(r"CNN|MNIST|手写数字|卷积神经网络", run["goal"], re.I):
+        return max(programming, key=lambda s: (sum(word in s["title"] for word in words),
+                                               sum(word in s["objective"] for word in words)))["id"]
+    if re.search(r"CNN|图像|识别|检测|分割|视觉|卷积神经网络", run["goal"], re.I):
         specs = [
             ("准备数据加载流程", "data.py", "build_loaders", ["数据", "预处理"],
              ["实现图像预处理、批次加载及独立评价数据划分", "提供返回训练与评价加载器的接口，参数和输出有明确约定"], "解释训练与评价数据为什么分开。"),
-            ("构建分类模型", "model.py", "DigitCNN.forward", ["卷积", "模型", "神经网络"],
-             ["实现模型结构和完整前向传播，输入批次图像并返回每个样本的10个类别分数", "卷积、池化、展平与分类层形状衔接正确，关键路径没有空实现"], "逐步解释输入到类别分数的形状变化。"),
+            ("构建视觉模型", "model.py", "forward", ["卷积", "模型", "神经网络"],
+             ["根据项目目标完成前向计算并返回与标注粒度匹配的预测", "各层输入输出形状衔接正确，关键路径没有空实现"], "解释预测如何对应图像和标注。"),
             ("实现训练与模型保存", "train.py", "train", ["训练", "梯度"],
              ["实现训练循环，正确处理损失计算、梯度清零、反向传播和参数更新", "使用数据和模型模块，并保存可供评价加载的模型参数"], "解释梯度清零、反向传播与更新的顺序。"),
             ("实现独立评价", "evaluate.py", "evaluate", ["评价", "评估", "泛化"],
@@ -81,10 +82,10 @@ def fallback_plan(run):
             previous_section = max(previous_section, section_order[selected_section])
             selected_section = sections[previous_section]["id"]
             tasks.append({"title": title, "path": path, "symbol": symbol, "section_id": selected_section,
-                "objective": title + "，使项目能够逐步形成完整的手写数字识别流程。", "requirements": requirements,
+                "objective": title + "，按当前任务的输入与预期产出验证结果。", "requirements": requirements,
                 "explanation": explanation, "prerequisites": list(range(i))})
     else:
-        tasks = [{"title": "实现：" + section["title"], "section_id": section["id"],
+        tasks = [{"title": "实践并检查第 " + str(i+1) + " 步", "section_id": section["id"],
             "path": "main.py" if len(programming) == 1 else f"step_{i+1}.py", "symbol": "",
             "objective": section["objective"], "requirements": [
                 "独立实现本节目标要求的完整行为：" + section["objective"],
@@ -93,7 +94,7 @@ def fallback_plan(run):
             for i, section in enumerate(programming)]
     for section in programming:
         if not any(t["section_id"] == section["id"] for t in tasks):
-            tasks.append({"title": "实现：" + section["title"], "section_id": section["id"],
+            tasks.append({"title": "验证假设 · " + section["title"], "section_id": section["id"],
                 "path": f"section_{len(tasks)+1}.py", "symbol": "", "objective": section["objective"],
                 "requirements": ["实现本节完整要求：" + section["objective"], "与项目数据流和公共接口相容，不遗留关键占位"],
                 "explanation": "解释本节实现如何服务整个项目目标。", "prerequisites": []})

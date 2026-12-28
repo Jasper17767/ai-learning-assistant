@@ -251,7 +251,8 @@ def course_material(documents):
         advice.update((entry["concept_id"], entry["action"]) for entry in material["advice"])
     covered_labels = {normalized(node["label"]) for node in nodes.values()}
     canonical = {vocabulary_key(node["label"]): node for node in nodes.values() if vocabulary_key(node["label"])}
-    for before, after in sorted(DEPENDENCIES | PARTS | SPECIALIZATIONS):
+    project_first = any(r.get("project_first") for r in quality["documents"])
+    for before, after in ([] if project_first else sorted(DEPENDENCIES | PARTS | SPECIALIZATIONS)):
         if before not in canonical or after not in canonical:
             continue
         source, target = canonical[before], canonical[after]
@@ -288,6 +289,8 @@ def course_material(documents):
         legacy_count = sum((report.get("version") or 0) < QUALITY_VERSION for report in quality["documents"])
         if legacy_count:
             quality["status"] = "mixed_versions" if legacy_count < len(quality["documents"]) else "legacy"
+    if quality["status"] == "validated" and any(r.get("status") == "provisional" for r in quality["documents"]):
+        quality["status"] = "provisional"
     return {"knowledge": {"nodes": list(nodes.values()), "edges": edges, "quality": quality},
             "plan": plan, "advice": advice}
 

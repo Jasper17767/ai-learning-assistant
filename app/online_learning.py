@@ -15,6 +15,8 @@ from .web_sources import library_search, read_page, search_web
 
 STANDARD_VERSION = "online-knowledge-1.2"
 PASS_THRESHOLD = 95
+PROJECT_THRESHOLD = 90
+PROJECT_STANDARD = "project-evidence-3"
 RUBRIC = {"goal_coverage": 20, "concept_quality": 10, "dependency_semantics": 20,
           "source_entailment": 15, "learning_path": 5}
 
@@ -65,7 +67,7 @@ class GraphPatch(BaseModel):
     add_relations: list[Relation] = Field(default_factory=list, max_length=100)
 
 
-def apply_graph_patch(previous, patch):
+def apply_graph_patch(previous, patch, schema=OnlineKnowledge):
     concept_map = {node.id: node for node in previous.concepts if node.id not in patch.remove_concepts}
     concept_map.update((node.id, node) for node in patch.update_concepts)
     removed_edges = {(edge.source, edge.target, edge.type) for edge in patch.remove_relations}
@@ -74,7 +76,7 @@ def apply_graph_patch(previous, patch):
     relation_map.update(((edge.source, edge.target, edge.type), edge) for edge in patch.add_relations)
     if any(edge.source not in concept_map or edge.target not in concept_map for edge in relation_map.values()):
         raise ValueError("修复补丁包含不存在的关系端点")
-    return OnlineKnowledge(concepts=list(concept_map.values()), relations=list(relation_map.values()))
+    return schema(concepts=list(concept_map.values()), relations=list(relation_map.values()))
 
 
 def refine_statistical_dependencies(output):
@@ -258,6 +260,10 @@ def collect_sources(goal, plan, progress, existing=None, feedback=None):
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result, ensure_ascii=False)})
         if searched and len(pages) - initial_count >= 8:
             break
+    if hasattr(plan, "stages"):
+        if not pages:
+            raise ValueError("缺少可读取的资料")
+        return pages
     if not searched or len(pages) < 3:
         raise ValueError("未取得至少3篇真实教学资料，暂停发布图谱")
     return pages
@@ -289,7 +295,7 @@ def review_sources(goal, plan, pages):
         "对所选片段组成的课程整体再严格评分：coverage_score40评用户明确要求的知识覆盖，"
         "foundations_score25评关键基础与机制讲解，project_alignment_score20评能否据此设计项目活动和理解检查。"
         "项目整合任务由系统教案组织，不要求原文已经包含完全相同的项目代码、实验报告模板或现成检查题；"
-        "只要有可迁移的明确机制与代码示例，project_alignment应满分，不得因需要整合而扣分。"
+        "通用示例只支持通用原理。核查对象、标注粒度、输入输出及评价；仅有示例输出或相似数据集时不得用于专项结论，缺少基础解释列入missing_topics。"
         "评分只针对用户goal明确要求和关键基础，plan中额外扩展不属于验收要求。"
         "按满分逐项扣分，不能凭整体印象给分：完整得40/25/20；每个用户要求的核心知识实质缺失从coverage扣4分，"
         "每项关键机制错误或无解释从foundations扣5分，缺少项目实施或理解检查依据从project_alignment扣5分，"
@@ -298,12 +304,15 @@ def review_sources(goal, plan, pages):
         "例如关系数据模型可用单表、行列与主键说明，不强求外键或多表；基础路由不强求冲突边界案例；"
         "请求校验不强求特定状态码422的专门证明；事务概念可由SQLite提交回滚解释，不强求同框架整合失败案例。")
     context = {"goal": goal, "plan": plan.model_dump(), "pages": candidates}
+    if hasattr(plan, "stages"):
+        selection_instruction += ("只验收用户目标和不可替代的基础。可由不同页面共同支持。额外任务对比、"
+                                  "手算样例、代码串联和报告格式不属于必需知识，不能因此扣分。")
     selected = structured(selection_instruction, context, SourceSelection, max_tokens=6500)
     preliminary = selected.model_dump()
     if selected.missing_topics or selected.coverage_score + selected.foundations_score + selected.project_alignment_score <= 80:
         selected = structured(selection_instruction +
             "你负责对初审做一致性复核，必须逐条检查初审所称缺口是否确为用户要求、且所有已下载页面确实不含对应机制。"
-            "资料不必已经是一个完整项目教程，教学系统负责整合，不因示例数据集不同或需要迁移而扣分；"
+            "不同数据集只可迁移通用机制，不能替代目标对象的数据定义、标注和评估依据；"
             "不能要求特定库已写好训练/验证拆分步骤、任务管理模型或实验模板，通用正确原理与同类示例足以支持教学。"
             "保留真实缺口，纠正无依据的扣分或新增要求，并选取确实支持目标的真实片段编号。"
             "扣分总数必须与维度分数一致，删除重复扣分；只有彻底缺少核心定义或关键机制才判基础缺口。",
@@ -324,6 +333,10 @@ def review_sources(goal, plan, pages):
         if not exact or score < 85 or not authority:
             rejected.append({**record, "reason": "摘录编号不存在" if not exact else "专题质量不足85或来源需人工确认"})
             continue
+        if hasattr(plan, "stages") and (not any(t.strip() for t in excerpts)
+                or any(a["url"] == page["url"] or a["sha256"] == page["sha256"] for a in accepted)):
+            rejected.append({**record, "reason": "重复页面或空正文"})
+            continue
         accepted.append(record)
         for quote in excerpts:
             for start in range(0, len(quote), 1100):
@@ -338,6 +351,8 @@ def review_sources(goal, plan, pages):
                              "project_alignment": selected.project_alignment_score, "provenance": 15 if len(accepted) >= 3 else 0},
               "deductions": selected.deductions, "within_budget": budget_ok,
               "passed": len(accepted) >= 3 and not selected.missing_topics and score > 95 and budget_ok}
+    if hasattr(plan, "stages"):
+        report.update(passed=len(accepted) >= 2 and budget_ok, screening_only=True)
     return chunks, report
 
 
@@ -415,6 +430,13 @@ def evaluate_graph(goal, plan, material, chunks, document_id):
          "topological_learning_path": [labels[identifier] for identifier in structural["learning_order"]],
          "sources": [{"chunk": index, **chunk} for index, chunk in enumerate(chunks, 1)],
          "structural_checks": structural}
+    if hasattr(plan, "stages"):
+        context["stages"] = [stage.model_dump() for stage in plan.stages]
+        evaluation_instruction += ("验收范围固定为用户目标和必要基础。额外对比、特定例题、报告模板不作硬性要求。"
+                                   "各维度扣分必须给出具体错误位置与修复理由。")
+        evaluation_instruction += ("本项目额外检查阶段的输入、产出、验证与知识需求是否衔接。检查首个问题是否符合初始基础。"
+            "必须逐条检查quote的语义。相同形状或相同类数不能证明是同一数据集。仅有代码输出不能充当原理定义。"
+            "遗漏必要基础、项目对象错配、将分类输出替代像素标注、提前引入未解释术语均列为关键缺陷。")
     review = structured(evaluation_instruction, context, SemanticReview, max_tokens=6500)
     preliminary = review.model_dump()
     if review.critical_issues or review.missing_concepts or review.incorrect_relations:
@@ -429,8 +451,13 @@ def evaluate_graph(goal, plan, material, chunks, document_id):
     if set(dimensions) != set(RUBRIC) or any(item.points > RUBRIC[name] for name, item in dimensions.items()):
         raise ValueError("语义评分维度不完整或超出满分")
     score = round(structural["score"] + sum(item.points for item in dimensions.values()), 2)
-    passed = structural["passed"] and score > PASS_THRESHOLD and not review.critical_issues and not review.missing_concepts and not review.incorrect_relations
-    return {"standard": STANDARD_VERSION, "threshold": PASS_THRESHOLD, "comparison": ">",
+    project = hasattr(plan, "stages")
+    floors = {k: v * 0.8 for k, v in RUBRIC.items()} if project else {}
+    weak = [k for k, floor in floors.items() if dimensions[k].points < floor]
+    threshold = PROJECT_THRESHOLD if project else PASS_THRESHOLD
+    passed = meets_standard(project, structural["passed"], score, weak, review)
+    return {"standard": PROJECT_STANDARD if project else STANDARD_VERSION, "threshold": threshold,
+            "comparison": ">=" if project else ">", "shortfalls": weak, "minimums": floors,
             "score": score, "passed": passed, "structural": structural, "semantic": review.model_dump(),
             "preliminary_semantic_review": preliminary,
             "limitation": "自动验收采用同一服务模型的独立请求，可能存在共同偏差；认知检查验证状态规则，不代表真实学习效果。"}
@@ -531,8 +558,10 @@ def generate_online_graph(goal, plan, document_id, sources, feedback, previous=N
     return material
 
 
-def build_online_material(goal, document_id, progress, save_artifact):
+def build_online_material(goal, document_id, progress, save_artifact, intake=None):
     progress("planning", "正在分析学习目标与项目成果")
+    if intake:
+        return repair_project(goal, document_id, progress, save_artifact, intake)
     plan = plan_research(goal)
     save_artifact("plan", plan.model_dump())
     pages, feedback, attempts, admitted = {}, [], [], None
@@ -563,7 +592,8 @@ def build_online_material(goal, document_id, progress, save_artifact):
             feedback = [record["error"]]
             save_artifact("attempts", attempts)
             continue
-        run = {"trace": [{"agent": name, "status": "model"} for name in ("goal_scoped_extractor", "independent_graph_reviewer", "single_concept_lesson_designer")]}
+        roles = ("goal_scoped_extractor", "independent_graph_reviewer", "single_concept_lesson_designer")
+        run = {"trace": [{"agent": name, "status": "model"} for name in roles]}
         record["agent_trace"] = run["trace"]
         if not material:
             record["error"] = "图谱或教案生成未通过原有校验"
@@ -587,3 +617,181 @@ def build_online_material(goal, document_id, progress, save_artifact):
         feedback = evaluation["semantic"]["repair_instructions"] + evaluation["semantic"]["critical_issues"] + evaluation["semantic"]["missing_concepts"]
         feedback.extend("必须修复硬检查：" + name for name, passed in evaluation["structural"]["checks"].items() if not passed)
     raise ValueError("已完成5轮搜集与修复，仍未满足高于95分且无关键缺陷的发布标准；保留审查记录，未发布不合格图谱。")
+
+
+def meets_standard(project, valid, score, weak, review):
+    enough = score >= PROJECT_THRESHOLD if project else score > PASS_THRESHOLD
+    return bool(valid and enough and not weak and not review.critical_issues
+                and not review.missing_concepts and not review.incorrect_relations)
+
+
+def repair_notes(evaluation):
+    semantic = evaluation["semantic"]
+    notes = [f"修复结构检查 {name}" for name, ok in evaluation["structural"]["checks"].items() if not ok]
+    for key in ("incorrect_relations", "critical_issues", "missing_concepts", "repair_instructions"):
+        notes.extend(map(str, semantic.get(key, [])))
+    for item in semantic["dimensions"]:
+        maximum = RUBRIC[item["name"]]
+        if item["points"] < maximum:
+            notes.append(f'{item["name"]} {item["points"]}/{maximum}：{item["reason"]}')
+    return list(dict.fromkeys(notes))
+
+
+def extend_bank(bank, accepted, chunks, report, limit=36000):
+    # Append only. A patch always refers to the same numbered evidence.
+    seen = {c["snippet"].strip() for c in bank}
+    used = sum(len(c["snippet"]) for c in bank)
+    records = {r["url"]: r for r in report["accepted"]}
+    for chunk in chunks:
+        record = records.get(chunk["url"])
+        body = chunk["snippet"].strip()
+        if not (body and body not in seen and record and record["score"] >= 85 and
+                record["exact_quotes"] and record["authority"] == "recognized_primary"
+                and record["sha256"] == chunk["source_sha256"] and chunk["url"].startswith("https://")):
+            continue
+        if used + len(chunk["snippet"]) > limit:
+            continue
+        accepted[record["url"]] = record
+        bank.append(chunk)
+        seen.add(body)
+        used += len(chunk["snippet"])
+
+
+def repair_project(goal, did, progress, save, intake):
+    from .project_path import design, propose, audit_graph
+    progress("planning", "确定项目范围、成果和必要基础")
+    plan = design(goal, intake)
+    save("plan", plan.model_dump())
+    pages, accepted, bank, history, notes = {}, {}, [], [], []
+    anchor = best = None
+    best_rank = None
+    need_sources = True
+    stalled = 0
+    for cycle in range(1, 7):
+        row = {"attempt": cycle, "feedback": notes, "started_at": datetime.now(timezone.utc).isoformat()}
+        history.append(row)
+        try:
+            if need_sources:
+                progress("searching", f"第{cycle}轮 · 定向补充资料", {"gaps": notes[:5]})
+                old = set(pages)
+                pages = collect_sources(goal, plan, progress, pages, notes[:8])
+                save("sources", list(pages.values()))
+                fresh = {u:p for u,p in pages.items() if u not in old}
+                selection = fresh or {u:p for u,p in pages.items() if u not in accepted} or pages
+                progress("reviewing_sources", "核验原文片段，保留前轮有效资料")
+                chunks, report = review_sources(goal, plan, selection)
+                extend_bank(bank, accepted, chunks, report)
+                distinct = len({r["sha256"] for r in accepted.values()})
+                report.update(bank_count=distinct, passed=distinct >= 2, bank_sources=list(accepted.values()))
+                row["source_review"] = report
+                save("source_review", report)
+                save("evidence_chunks", bank)
+                if distinct < 2:
+                    notes = ["补足至少两篇正文不同、可逐字核验的权威资料"] + report["missing_topics"]
+                    row["error"] = notes[0]
+                    continue
+                need_sources = False
+            refs = [{"id": i, "text": c["snippet"], "section": c["section"], "url": c["url"]}
+                    for i,c in enumerate(bank,1)]
+            row["sources_count"] = len(refs)
+            row["mode"] = "patch" if anchor is not None else "generate"
+            progress("generating", f"第{cycle}轮 · " + ("定点修改节点和关系" if anchor is not None else "构建候选图谱"))
+            graph = propose(goal, plan, refs, notes, intake, anchor)
+            row["candidate"] = graph.model_dump()
+            if best is None:
+                anchor = graph
+            progress("evaluating", "逐条核验资料、教学用途和阶段依赖")
+            material = audit_graph(goal, plan, did, refs, intake, graph)
+            cited = {i for node in graph.concepts for i in node.sources}
+            if len({bank[i-1]["source_sha256"] for i in cited if 1 <= i <= len(bank)}) < 2:
+                raise ValueError("请用两篇不同的合格资料分别支持实际节点，并逐条核对原文")
+            evaluation = evaluate_graph(goal, plan, material, bank, did)
+            row["evaluation"] = evaluation
+            save("evaluation", evaluation)
+            sem = evaluation["semantic"]
+            defects = sum(len(sem[k]) for k in ("critical_issues","missing_concepts","incorrect_relations"))
+            rank = (evaluation["structural"]["passed"], -defects, -len(evaluation["shortfalls"]), evaluation["score"])
+            if best_rank is None or rank > best_rank:
+                best, anchor, best_rank = graph, graph, rank
+                best_notes = repair_notes(evaluation)
+                save("best_evaluation", evaluation)
+                stalled = 0
+            else:
+                anchor = best
+                stalled += 1
+            notes = [] if evaluation["passed"] else best_notes
+            progress("evaluating", f'第{cycle}轮 · 图谱 {evaluation["score"]} 分，关键问题 {defects} 项',
+                     {"passed": evaluation["passed"], "remaining": notes[:5]})
+            if evaluation["passed"]:
+                return {"name": plan.title + "（项目资料）", "origin": "web_research", "goal": goal,
+                        "chunks": bank, "web_sources": list(accepted.values()), "project_brief": plan.model_dump(),
+                        "material": {"status": "ready", **material, "agent_trace": [
+                            {"agent":"project_graph_repair","status":"model","rounds":cycle}]}}
+            need_sources = any(re.search(r"缺少来源|依据不足|证据不足|原文不支持|无资料|缺少资料", n) for n in notes)
+            if stalled >= 2:
+                # Rebuild against the same evidence once, then compare to the best.
+                anchor = None
+                stalled = 0
+        except (ValueError, OSError) as exc:
+            error = str(exc)[:600] if isinstance(exc, ValueError) else type(exc).__name__
+            row["error"] = error
+            notes = list(dict.fromkeys([error] + notes))[:12]
+            need_sources = need_sources or "来源不足" in error or not bank or (
+                "缺少可逐字核对" in error and any("缺少可逐字核对" in r.get("error", "") for r in history[:-1]))
+            if cycle >= 2 and row.get("mode") == "patch" and history[-2].get("error") == error:
+                anchor = None
+            elif "没有改变" in error or "重复的概念编号" in error:
+                anchor = None
+            elif best is not None:
+                anchor = best
+        finally:
+            row["remaining"] = notes[:8]
+            save("attempts", history)
+            save("repair_status", {"round": cycle, "sources": len(accepted),
+                  "mode": row.get("mode", "sources"), "issues": [] if row.get("evaluation",{}).get("passed") else notes[:5],
+                  "scores": [r["evaluation"]["score"] for r in history if "evaluation" in r]})
+    return publish_after_limit(goal, did, plan, history, bank, list(accepted.values()), save)
+
+
+def publish_after_limit(goal, did, plan, history, bank, sources, save):
+    """Prefer reviewed graphs, then usable drafts, then the project's own outline."""
+    from .project_path import Mapped, assemble, outline_material
+    refs = [{"id": i, "text": c["snippet"]} for i, c in enumerate(bank, 1)]
+
+    def priority(row):
+        ev = row.get("evaluation")
+        if not ev:
+            return (0, row["attempt"])
+        sem = ev["semantic"]
+        defects = sum(len(sem[k]) for k in ("critical_issues", "missing_concepts", "incorrect_relations"))
+        return (1, ev["structural"]["passed"], -defects, -len(ev["shortfalls"]), ev["score"], row["attempt"])
+
+    for row in sorted(history, key=priority, reverse=True):
+        if not row.get("candidate"):
+            continue
+        try:
+            graph = Mapped.model_validate(row["candidate"])
+            material = assemble(graph, plan, refs[:row["sources_count"]], did)
+        except (ValueError, KeyError, IndexError):
+            continue
+        mode = "candidate"
+        break
+    else:
+        mode = "outline"
+        material, bank = outline_material(plan, did)
+        sources = []
+        row = history[-1]
+
+    evaluation = row.get("evaluation")
+    issues = repair_notes(evaluation) if evaluation else [row.get("error") or "尚未完成语义评分"]
+    if mode == "outline":
+        issues.insert(0, "按项目计划整理，未获得可用的外部证据图谱，知识与阶段对应关系待核实。")
+    notice = {"mode": mode, "rounds": len(history), "selected_round": row["attempt"] if mode=="candidate" else None,
+              "issues": issues or ["未达到自动验收标准"], "score": evaluation["score"] if evaluation else None}
+    material["knowledge"]["quality"].update(status="provisional", publication=notice)
+    save("evaluation", evaluation)
+    save("publication", notice)
+    return {"name": plan.title + "（待核验）", "origin": "web_research" if sources else "project_plan",
+            "goal": goal, "chunks": bank, "web_sources": sources, "project_brief": plan.model_dump(),
+            "publication": notice, "material": {**material, "status":"ready", "agent_trace":[
+                {"agent":"project_graph_repair","status":"provisional","rounds":len(history)}]}}

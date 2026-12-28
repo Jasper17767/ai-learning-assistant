@@ -169,6 +169,9 @@ def install_guided_api(app, repo):
                         "reason": "同课程同概念的历史学生证据" if source_cid == cid else "待核验的同名概念"})
         return candidates[:30]
 
+    repo["project_priors"] = prior_candidates
+    repo["PriorSchema"] = PriorMatches
+
     @app.post("/api/guided/sessions")
     def create(p: NewProject, u=Depends(auth)):
         if not p.goal.strip() or not p.content.strip():
@@ -590,8 +593,11 @@ def install_guided_api(app, repo):
                         prepared_reports.append({**review, "kind": "task_review", "task_id": planned["id"], "findings": findings,
                             "bound_file_ids": ids, "covered_files": task_scope, "scope_all": task_scope_all,
                             "next_question": planned["explanation"]})
+            diagnosis = {}
             candidates, assessment_status = (assess(repo["agent_model"](), run, section, p.content, project,
-                turn["previous_action"], context) if p.content.strip() else ([], "not_requested"))
+                turn["previous_action"], context, diagnosis) if p.content.strip() else ([], "not_requested"))
+            turn["intent"] = diagnosis.get("intent", p.kind)
+            run["intent"] = turn["intent"]
             # A successful independent implementation review is code evidence only.
             for report in prepared_reports:
                 if report["kind"] != "task_review" or report["status"] != "implemented":
@@ -616,7 +622,7 @@ def install_guided_api(app, repo):
                     source = fingerprint([p.content.strip(), scope])
                 else:
                     source = fingerprint(p.content.strip())
-                item["verification"] = item["verification"] and item["concept_id"] in run.get("target_concepts", [])
+                item["verification"] = item["verification"] and turn["intent"] == "answer" and item["concept_id"] in run.get("target_concepts", [])
                 item["source_key"] = fingerprint([item["section_id"], item["concept_id"], item["dimension"], item["source"], source, item["task_id"]])
                 if item["source_key"] in known:
                     continue
@@ -667,6 +673,19 @@ def install_guided_api(app, repo):
                         if new["eligible"] and new["id"] not in current["completed"]:
                             current["completed"][new["id"]] = {"event_id": turn["id"], "score": new["score"], "created": time.time()}
                             turn["unlocked"] = True
+                    if current.get("intake"):
+                        introduced = current.setdefault("introduced", {}).setdefault(section_id, [])
+                        if reply["action"] in {"explain", "verify", "review", "code"} and turn["intent"] not in {"slow","question","example"}:
+                            for key in reply["target_concepts"]:
+                                if key not in introduced:
+                                    introduced.append(key)
+                        if section_id in current["completed"] and turn.get("unlocked"):
+                            next_section = next((s for s in current["sections"] if s["id"] not in current["completed"]
+                                and all(k in current["completed"] for k in s["prerequisites"])), None)
+                            if next_section:
+                                current.update(active_section=next_section["id"], active_task_id=None)
+                                reply.update(action="clarify", target_concepts=[], workspace_actions=[],
+                                    content=reply["content"] + "\n\n下一阶段 · " + next_section["title"] + "\n" + next_section["problem"])
                     current["action"] = reply["action"]
                     current["target_concepts"] = reply["target_concepts"]
                     if task and next(t for t in candidate_tasks if t["id"] == task["id"])["status"] == "passed":

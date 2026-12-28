@@ -245,6 +245,8 @@ def generate_material(cid, did, u, force=False):
             return status
         started = time.time()
         available = model_available()
+        if force and document.get("material", {}).get("knowledge", {}).get("quality", {}).get("project_first"):
+            fail(409, "请从新建项目重新规划，已发布阶段与学习记录将保留")
         if force and status == "ready" and not available:
             fail(422, "请先配置模型密钥再重新构建，原有图谱已保留")
         document["material"] = {"status": "generating" if available else "unavailable", "started": started}

@@ -31,6 +31,14 @@ createApp({
     blockHelpLoading: false, blockHelpError: '', blockHelpRequest: 0,
     material: null, generatingMaterial: false,
     researchGoal: '', researchJob: null, researchPoll: null, researchElapsed: 0,
+    building: false, draftGoal: '', answers: {}, setupStep: 1,
+    questions: [
+      ['python','你目前用 Python 能做到哪一步？',['初次接触','能读写函数','能独立编程']],
+      ['vision','你做过图像相关的项目吗？',['刚开始','处理过图像','训练过模型']],
+      ['pixels','灰度图里，一个像素值通常表示什么？',['整张图的类别','每个位置的亮度','还不确定']],
+      ['validation','怎样检查模型能否处理新的图片？',['用没参与训练的样本','只看训练成绩','还不确定']],
+      ['style','遇到新概念时，你希望怎样开始？',['先看例子','先理解原理','先动手尝试']]
+    ],
     page: 'studio', error: '', busy: false,
     studioPanel: 'dialogue', studioPanels: {index: '索引', dialogue: '对话', assistant: '助教'},
     topic: '',
@@ -272,6 +280,7 @@ createApp({
     },
     logout() {
       clearInterval(this.researchPoll); this.researchPoll = null; this.researchJob = null;
+      this.draftGoal=''; this.answers={}; this.setupStep=1; this.building=false; this.page='studio';
       sessionStorage.removeItem('learningToken');
       this.token = null;
       this.modelSettingsOpen = false;
@@ -287,9 +296,25 @@ createApp({
     },
     async refresh() {
       this.courses = await this.api('/courses');
-      await this.course(this.cid || this.courses[0]?.id || 0);
+      const latest=this.courses.at(-1);
+      await this.course(this.cid || (latest?.project_first ? latest.id : 0));
+    },
+    newProject() {
+      clearInterval(this.researchPoll); this.researchPoll=null;
+      this.researchJob=null; this.setupStep=1; this.answers={}; this.draftGoal='';
+      this.building=false; this.docsOpen=false; this.error=''; this.navOpen=false;
+      this.page='studio'; this.cid=0; this.workspaceTitle='';
+    },
+    async submitProject() {
+      const goal=this.draftGoal.trim();
+      if (goal.length<4 || !this.questions.every(([k])=>this.answers[k])) throw Error('请补充项目目标和初始问题');
+      const job=await this.api('/projects','POST',{goal,intake:this.answers});
+      this.cid=job.course_id; this.building=true; this.researchJob=job;
+      await this.refresh();
     },
     async course(id) {
+      this.building=false;
+      if (!id || this.courses.find(c=>c.id===id)?.project_first) this.page='studio';
       clearInterval(this.researchPoll); this.researchPoll = null; this.researchJob = null;
       this.researchGoal = ''; this.researchElapsed = 0;
       this.cid = id; this.workspaceTitle = '';
@@ -306,6 +331,15 @@ createApp({
         this.sessions = sessions;
       }
       this.sid = this.sessions.at(-1)?.id || 0;
+      if (this.sid && this.courses.find(c=>c.id===id)?.project_first) await this.restoreResearch();
+      if (this.courses.find(c=>c.id===id)?.project_first && !this.sessions.length) {
+        this.building=true;
+        await this.restoreResearch();
+        if (this.researchJob?.session_id) {
+          this.sessions=await this.api('/courses/'+id+'/sessions');
+          this.building=false;
+        }
+      }
       await this.open(this.page);
     },
     async open(p) {
@@ -328,6 +362,7 @@ createApp({
     async goto(p) {
       if (p === 'practice') { await this.openFeedback(); return; }
       this.navOpen = false; this.sourcesOpen = false;
+      if (!this.cid || this.building) p='studio';
       await this.open(p);
     },
     async create(kind) {
@@ -370,6 +405,10 @@ createApp({
           if (['ready', 'failed', 'interrupted'].includes(job.status)) {
             clearInterval(this.researchPoll); this.researchPoll = null;
             await this.loadDocs();
+            if (job.status === 'ready' && job.session_id) {
+              this.docsOpen=false; this.page='studio'; this.building=false;
+              await this.course(courseId); return;
+            }
             if (job.status === 'ready') {
               if (['path', 'profile', 'studio'].includes(this.page)) await this.open(this.page);
               this.showToast('联网课程已通过验收，可查看图谱并开始学习');
@@ -377,6 +416,7 @@ createApp({
           }
         } catch (error) {
           this.docsError = error.message;
+          if (this.building) this.error='进度获取中断，请刷新进度。';
           clearInterval(this.researchPoll); this.researchPoll = null;
         } finally { polling = false; }
       }, 2000);

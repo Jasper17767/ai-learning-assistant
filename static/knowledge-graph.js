@@ -115,6 +115,7 @@ export function qualityMessages(material, documents = []) {
   if (quality.status === 'needs_review') add('图谱待审阅：部分关系或教案存在冲突；学习卡片可能已暂停发布。', true);
   if (quality.status === 'needs_material') add('基础资料不完整，请补充缺失概念后重新构建。');
   const reports = quality.documents || [];
+  if (quality.status === 'provisional') add('已发布待核验图谱。请在项目资料中查看未解决的问题。', true);
   const legacy = quality.version ? reports.filter(report => (report.version || 0) < quality.version) : [];
   const current = reports.filter(report => !legacy.includes(report));
   if (legacy.length) {
@@ -312,7 +313,7 @@ export const KnowledgeGraph = {
           <g v-for="node in drawing.nodes" :key="node.id" :data-concept="node.id" role="button" tabindex="0" :aria-label="title(node)" :aria-pressed="active?.id===node.id" :class="['kg-node',view==='learner'?'state-'+state(node):'',{'is-selected':active?.id===node.id,'is-overview':node.kind==='overview','is-muted':nodeMuted(node)}]" @click="choose(node.id)" @keydown.enter.prevent="choose(node.id)" @keydown.space.prevent="choose(node.id)">
             <title>{{title(node)}}</title><rect :x="node.x" :y="node.y" width="212" height="92" rx="12"/>
             <text :x="node.x+14" :y="node.y+23" class="kg-node-label"><tspan>{{labelLines(node.label)[0]}}</tspan><tspan :x="node.x+14" dy="17">{{labelLines(node.label)[1]}}</tspan></text>
-            <text :x="node.x+14" :y="node.y+62" class="kg-node-status">{{view==='learner' ? states[state(node)]+(node.mastery==null?'':' · '+node.mastery+'分') : node.kind==='overview'?'◈ 总览节点':'知识概念'}}</text>
+            <text :x="node.x+14" :y="node.y+62" class="kg-node-status">{{view==='learner' ? states[state(node)]+(node.mastery==null?'':' · '+node.mastery+'分') : node.stage?'用于第 '+node.stage+' 阶段':node.kind==='overview'?'◈ 总览节点':'知识概念'}}</text>
             <text :x="node.x+14" :y="node.y+80" class="kg-node-evidence">{{view==='learner' ? (strengths[node.evidence_strength] || '证据待核对')+(node.readiness==='blocked'?' · 先修待验证':'') : node.kind==='overview'?'结合下位知识理解':'点击查看定义与关系依据'}}</text>
           </g>
         </svg>
@@ -321,6 +322,8 @@ export const KnowledgeGraph = {
       <article v-if="edge" class="kg-edge-detail" aria-label="关系依据"><div><h3>{{edgeTitle(edge)}}</h3><button @click="selectedEdge=''" aria-label="关闭关系详情">关闭</button></div><p>{{edge.reason || '此关系尚无原因说明，请结合资料审阅。'}}</p><p class="kg-muted">依据类型：{{origin(edge)}}。引用可定位不等于关系已获专家确认。</p><button :disabled="!refs(edge.sources).length" @click="sources(edge.sources)">查看关系引用</button><button @click="choose(edge.from,true)">定位起点</button><button @click="choose(edge.to,true)">定位终点</button></article>
       <article v-if="active" class="kg-details" aria-label="知识点详情">
         <div class="kg-detail-heading"><div><span class="kg-eyebrow">{{active.kind==='overview'?'上位／情境总览 · 不宜仅凭此节点判断掌握':'当前知识点'}}</span><h3>{{active.label}}</h3></div><button :disabled="!refs(active.sources).length" @click="sources(active.sources)">查看原文依据</button></div>
+        <p v-if="active.need"><strong>第 {{active.stage}} 阶段为什么要学</strong>　{{active.need}}</p>
+        <blockquote v-if="active.quote">原文依据 · 片段 {{active.quote_chunk}}　{{active.quote}}</blockquote>
         <p>{{active.summary || '当前图谱未提供定义，请核对原文。'}}</p>
         <div class="kg-detail-grid">
           <section><h4>为什么学它 · 关系与依据</h4><p v-if="!links.length" class="kg-muted">尚无关系，请结合原文检查依赖覆盖，而不是默认不需要基础。</p><div v-for="link in links" :key="link.key" class="kg-relation-row"><button @click="choose(link.from===active.id?link.to:link.from,true)">{{relationLabel(link)}}</button><button class="kg-text-button" @click="selectedEdge=link.key">查看原因与引用</button></div></section>

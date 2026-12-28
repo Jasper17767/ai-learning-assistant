@@ -329,3 +329,25 @@ body {
   .studio[data-panel="dialogue"] :is(.studio-index, .studio-assistant),
   .studio[data-panel="assistant"] :is(.studio-index, .studio-dialogue) { display: none; }
 }
+
+/* Project onboarding */
+.pf-shell{height:100%;overflow:auto;background:linear-gradient(145deg,#eff4ff,#f8fafc 52%);padding:clamp(12px,4vw,56px) 16px;color:#182845}
+.pf-card{max-width:720px;margin:auto;padding:clamp(18px,4vw,40px);border:1px solid #dce4f1;background:white;border-radius:22px;box-shadow:0 12px 40px #20335309}
+.pf-track,.pf-actions,.pf-examples,.pf-card fieldset{display:flex;gap:10px;flex-wrap:wrap}
+.pf-track span{flex:1;border-top:3px solid #e4e9f1;padding:10px 0;color:#77849b;font-size:13px}
+.pf-track .on{border-color:#405bd6;color:#324ac1}
+.pf-card h1{font-size:clamp(22px,3vw,28px);font-weight:650;margin:16px 0 8px;overflow-wrap:anywhere}
+.pf-card p,.pf-card small{font-size:14px;line-height:1.7;color:#5d6b85;display:block;margin-bottom:16px}
+.pf-card textarea{display:block;width:100%;border-radius:12px;background:#fafbfe;border:1px solid #c8d4eb;padding:16px;font-size:16px;line-height:1.7;margin:18px 0}
+.pf-card button,.pf-card label{font-size:13px;padding:9px 13px;border:1px solid #d9e1ee;border-radius:10px;cursor:pointer;text-align:left;color:#364862}
+.pf-card button:hover,.pf-card .chosen{background:#f0f4ff;border-color:#526de4;color:#2345c0}
+.pf-card legend{font-weight:600;font-size:15px;margin-bottom:8px}
+.pf-card fieldset{margin-bottom:20px}
+.pf-card input{accent-color:#405bd6}
+.pf-actions,.pf-recent{margin-top:24px;padding-top:18px;border-top:1px solid #eef1f5}
+.pf-actions .pf-primary{margin-left:auto;background:#3454ce;color:white;font-weight:600;padding:11px 18px}
+.pf-card button:disabled{opacity:.5;cursor:default}
+.pf-recent{display:grid;gap:8px;font-size:14px}
+.pf-card ol{list-style:decimal;padding-left:20px}
+.pf-current{background:#f5f8ff;padding:10px 18px;font-size:13px;line-height:1.75;color:#334678;max-height:24vh;overflow:auto;flex:none}
+.pf-current summary{cursor:pointer;font-weight:600}
