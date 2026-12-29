@@ -3,10 +3,11 @@ import re
 from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
-from .course_material import (Concept, Knowledge, Lesson, Design, build_knowledge,
+from .course_material import (Concept, Knowledge, Lesson, Design, build_knowledge, concept_id,
                               build_teaching_plan, prerequisite_order, course_material)
 from .guided_learning import validate_path, make_sections, fingerprint
 from .knowledge_quality import QUALITY_VERSION
+from .graph_contract import GRAPH_CONTRACT
 from .online_learning import ResearchPlan, structured, GraphPatch, apply_graph_patch
 
 
@@ -60,12 +61,13 @@ class ProjectPlan(ResearchPlan):
 
 def design(goal, intake, workflow=None, core=None):
     return structured(
-        "以code_workflow的blocks为流程主线，按相同顺序一块对应一阶段，阶段总数必须一致，标题照抄块标题。从用户想完成的作品出发，规划顺序相连的阶段，每阶段消费上一步产出，写清实际问题、产出、学生操作和可观察的验收标准。"
+        GRAPH_CONTRACT + "以code_workflow的blocks为流程主线，按相同顺序一块对应一阶段，阶段总数必须一致，标题照抄块标题。从用户想完成的作品出发，规划顺序相连的阶段，每阶段消费上一步产出，写清实际问题、产出、学生操作和可观察的验收标准。"
         "首阶段围绕一份具体输入和期望输出提出一个日常语言问题，不用框架、代码、维度符号或未讲术语，path留空。"
-        "后续需提交代码的阶段给相对.py路径，其余留空。最后验证新样本。阶段标题是动宾短语，不能把概念直接当任务。"
+        "后续需提交代码的阶段给相对.py路径，其余留空。最后在新输入或独立条件下检验目标产出。"
+        "已提供code_workflow时阶段标题逐字照抄blocks.title，即使标题不是动宾短语也不得改写。没有code_workflow时阶段标题使用动宾短语。"
         "按实际目标区分任务对象、输入输出和描述粒度，不假定具体样本、属性数值、工具或实现架构。"
         "再从产出反推必要知识，递归到学生能理解的基础，初测仅用于安排支架，不推定已掌握。"
-        "每阶段首次引入1到3个概念，总计6到18个。查询同时覆盖基础定义、任务专属标注与评价、可操作例子。",
+        "每阶段通常首次引入1到3个概念，必要时最多5个，按知识完整性确定数量。查询覆盖基础定义、任务评价与可操作例子。",
         {"goal": goal, "intake": intake, "code_workflow": workflow, "core_graph": core}, ProjectPlan)
 
 
@@ -76,7 +78,7 @@ class Grounded(Concept):
 
 
 class Mapped(Knowledge):
-    concepts: list[Grounded] = Field(min_length=6, max_length=24)
+    concepts: list[Grounded] = Field(min_length=6, max_length=40)
 
 
 def compact(text):
@@ -94,8 +96,8 @@ def assemble(graph, plan, sources, did):
             raise ValueError("缺少可逐字核对的概念依据：" + node.label)
         groups[node.stage-1].append(node.id)
         index[node.id] = node.stage
-    if any(not 1 <= len(group) <= 3 for group in groups):
-        raise ValueError("每阶段必须首次引入1至3个必要概念，按实际需求归属")
+    if any(not 1 <= len(group) <= 5 for group in groups):
+        raise ValueError("每阶段必须首次引入1至5个必要概念，按实际需求归属")
     if len(index) != len(graph.concepts):
         raise ValueError("重复的概念编号")
     identities = set()
@@ -127,27 +129,44 @@ def assemble(graph, plan, sources, did):
 
 
 class RepairPatch(GraphPatch):
-    update_concepts: list[Grounded] = Field(default_factory=list, max_length=24)
+    update_concepts: list[Grounded] = Field(default_factory=list, max_length=40)
+
+
+class GraphRepairError(ValueError):
+    pass
 
 
 def propose(goal, plan, sources, feedback, intake, previous):
     if previous is not None:
         patch = structured(
-            "只修复反馈明确指出的问题，保留正确部分及原编号。update_concepts为修改或新增后的完整概念。"
-            "每阶段1至3个概念，stage从1开始，quote必须逐字摘自sources首个编号的原文。"
+            GRAPH_CONTRACT + "只修复反馈明确指出的问题，保留正确部分及原编号。update_concepts为修改或新增后的完整概念。"
+            "每阶段1至5个概念，stage从1开始，quote必须逐字摘自sources首个编号的原文。"
+            "保留plan.core_graph的核心知识语义，不要求保留原来的节点划分。允许合并同义节点、拆分复合节点，"
+            "合并或改名时将原核心名称保留在aliases中，以便核对覆盖。更新所有受影响的边并删除被合并节点。"
+            "区分概念定义与实现变体、机制与展示形式，不把不同实现的运行步骤混成统一强先修。"
+            "每条反馈先按原文和现有定义核实；互相矛盾的意见以可核验事实与建模规则为准，"
+            "禁止撤销已有正确修复来迎合相反意见。使用真实原理或代码证据支持各自定义和用途。"
+            "审核每条已有prerequisite，若仅由运行先后、输入产生或一种可替代实现支撑，应改为related并保留解释。"
+            "sources字段可以包含多个编号，首个支撑quote，其余支撑定义与原理。若反馈指出缺少联网原理证据，"
+            "必须更新该节点sources，选择真实官方教程或论文片段，不能返回空补丁。"
             "remove_relations精确删除错边，add_relations增加或替换有理由和引用的边。"
-            "先修从必要基础指向后续，不得违反阶段顺序。缺少依据不得编造。",
+            "先修从必要基础指向后续，不得违反阶段顺序。缺少依据不得编造。"
+            "评分意见中的concept:编号是展示编号，public_to_source_ids将其映射回previous的原编号。"
+            "补丁update_concepts.id和边端点必须使用previous原编号，严禁将展示编号当成新增节点。",
             {"goal": goal, "plan": plan.model_dump(), "sources": sources, "intake": intake,
-             "previous": previous.model_dump(), "repair": feedback}, RepairPatch, max_tokens=7500)
+             "previous": previous.model_dump(), "repair": feedback,
+             "public_to_source_ids": {concept_id(node.label): node.id for node in previous.concepts}}, RepairPatch, max_tokens=7500)
         graph = apply_graph_patch(previous, patch, Mapped)
         if graph == previous:
-            raise ValueError("补丁没有改变候选图谱，请按反馈修正具体节点和关系")
+            raise GraphRepairError("修复未产生有效修改；反馈可能缺少可执行依据，已保留候选图谱与评分证据")
         return graph
     return structured(
-        "以plan.core_graph为核心，按plan.code_workflow逐块补全定义与必要基础，不能遗漏流程块的知识需求。按已定阶段从真实资料提取知识图谱。stage为首次需要该概念的阶段编号，从1开始，每阶段1至3个，至少6个。"
+        GRAPH_CONTRACT + "以plan.core_graph为核心，按plan.code_workflow逐块补全定义与必要基础，不能遗漏流程块的知识需求。按已定阶段从真实资料提取知识图谱。stage为首次需要该概念的阶段编号，从1开始，每阶段1至5个，至少6个。"
+        "核心图谱是待完善的语义线索，允许合并同义节点和拆分复合节点，aliases保留原核心名称以核验覆盖。"
         "概念kind只用concept，按学习者基础补齐理解下一步所需的最小前置知识，首阶段从可观察对象出发。"
         "need说明为什么本阶段需要此知识。项目标题、操作、API均不可作为知识点。同义合并。"
         "每个概念的quote必须连续逐字摘自sources首个编号的原文，保留原语言，8到250字符，需能支持定义。"
+        "原理定义优先引用官方教程或论文，实现行为和用途可引用代码。sources允许多个编号。"
         "每条边给reason和来源编号。prerequisite仅从必要基础指向依赖者，至少2条，不可跨阶段倒序；"
         "contains从整体到组成，is_a从具体到一般，related表达有意义的其他联系。勿强行为连通而编造先修。"
         "数值和属性必须匹配同一对象，不能用另一对象的相似形式作证。没有依据时在反馈中指出缺口。",
@@ -157,10 +176,18 @@ def propose(goal, plan, sources, feedback, intake, previous):
 def audit_graph(goal, plan, did, sources, intake, graph):
     material = assemble(graph, plan, sources, did)
     audit = structured(
-        "你是独立项目审查员。按编号逐一对照每个概念的定义、原文摘录、阶段实际用途，检查支持性与教学跨度。"
-        "同样的输入尺寸不能证明是同一对象，框架的打印输出不能证明原理。检查每个阶段从上一产出如何过渡、"
+        GRAPH_CONTRACT + "你是独立项目审查员。按编号逐一对照每个概念的定义、原文摘录、阶段实际用途，检查支持性与教学跨度。"
+        "相似的属性或输出形式不能证明是同一对象，运行输出不能替代原理。检查每个阶段从上一产出如何过渡、"
         "初学者能否在未学习后续概念前完成当前任务，实践要求能否在 Python 中实现。只列出实质性错误。"
-        "资料无法支持、对象不一致、缺少必要前提放入missing_sources；阶段映射、冗余节点和顺序错误放入repair。",
+        "允许多份真实资料共同支撑一个流程，不要求同一篇原文包含整个项目。两个案例可以是同一范式的不同实现，"
+        "不同实现的变体分别核验，不强行合并为必须同时执行的步骤。代码来源同样是实现流程的有效证据，官方原理页补充概念定义。"
+        "只审查当前图谱节点及用户明确目标，不把教案中可调整的额外实现细节当作来源缺失。"
+        "资料无法支持当前概念定义、对象不一致、缺少必要认知前提放入missing_sources；节点阶段映射、冗余节点和先修顺序错误放入repair。"
+        "当前验收产物是知识图谱，未来实践所需的输入、资源和运行结果无需现在交付。"
+        "未来实践需有正确原理和可行流程支撑，无需来源已经执行同一项目，不强制具体API位置。"
+        "运行配置、数据产生和步骤先后不是认知先修。只有理解后者必须先理解前者才建prerequisite。"
+        "两个案例分别支持各自实现，不要求其中一个复现另一个的所有功能。"
+        "missing_sources和repair每条必须指出当前concepts中具体节点id及其错误summary或quote，不能仅批评未来活动。",
         {"goal": goal, "profile": intake, "stages": [s.model_dump() for s in plan.stages],
          "concepts": [n.model_dump() for n in graph.concepts], "sources": sources}, GroundingReview, max_tokens=3000)
     if audit.missing_sources:

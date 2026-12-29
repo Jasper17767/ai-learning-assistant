@@ -26,22 +26,26 @@ class ResearchInput(BaseModel):
 
 
 def public_job(job, full=False):
-    visible = {key: value for key, value in job.items() if key not in {"sources", "attempts", "evidence_chunks", "draft_document", "generation_sources"}}
+    visible = {key: value for key, value in job.items() if key not in {"sources", "attempts", "evidence_chunks", "draft_document", "generation_sources", "case_evidence", "case_reviews"}}
     if not full and visible.get("code_examples"):
         visible["code_examples"] = {**visible["code_examples"], "accepted": [
             {**example, "files": [{key: value for key, value in file.items() if key != "content"}
-                                    for file in example["files"]]}
+                                    for file in example["files"]],
+             "documentation": [{key:value for key,value in doc.items() if key != "content"}
+                               for doc in example.get("documentation", [])]}
             for example in visible["code_examples"].get("accepted", [])]}
     if full:
         visible.update({key: job.get(key, []) for key in ("sources", "attempts", "evidence_chunks")})
         visible["generation_sources"] = job.get("generation_sources", {})
+        visible["case_evidence"] = job.get("case_evidence", {})
+        visible["case_reviews"] = job.get("case_reviews", {})
     visible["elapsed_seconds"] = round((job.get("finished_at") or time.time()) - job["started_at"], 1)
     return visible
 
 
 def install_research_api(main):
     app, user = main.app, main.user
-    code_files = ("project_path.py", "code_research.py", "graph_pipeline.py", "model.py", "online_api.py", "online_learning.py", "web_sources.py", "knowledge_quality.py", "course_material.py", "learning.py", "prompt_policy.py", "knowledge_data/concept_ontology.json")
+    code_files = ("project_path.py", "code_research.py", "code_sources.py", "research_budget.py", "graph_pipeline.py", "graph_contract.py", "model.py", "online_api.py", "online_learning.py", "web_sources.py", "knowledge_quality.py", "course_material.py", "learning.py", "prompt_policy.py", "knowledge_data/concept_ontology.json")
     code_fingerprint = hashlib.sha256(b"".join((main.ROOT / "app" / name).read_bytes() for name in code_files)).hexdigest()
 
     def recover_interrupted_research():

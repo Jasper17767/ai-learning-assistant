@@ -143,6 +143,30 @@ def test_invalid_quote_retries_with_feedback_and_retains_rejected_review(monkeyp
     assert result['semantic']['dimensions'][0]['evidence'][0]['quote'] == chunks[0]['snippet']
 
 
+def test_numbered_evidence_resolves_real_chunk_and_quote_after_bad_selection(monkeypatch):
+    material, chunks = lesson_material()
+    target = material['knowledge']['nodes'][0]['id']
+    calls = []
+    def select(instruction, context, schema, **kwargs):
+        assert schema is online.SelectedSemanticReview
+        calls.append(context)
+        source_id = 9999 if len(calls) == 1 else 1
+        return schema(dimensions=[dict(name=name, points=maximum, reason='依据真实原文逐项检查',
+            evidence=[dict(target=target, source_id=source_id, finding='编号片段提供当前概念的原文定义')])
+            for name, maximum in online.RUBRIC.items()], critical_issues=[],
+            missing_concepts=[], incorrect_relations=[], repair_instructions=[])
+    monkeypatch.setattr(online, 'structured', select)
+    plan = online.ResearchPlan(title='基础', scope='基础概念', assumed_background='入门',
+        essential_concepts=[str(i) for i in range(6)], search_queries=['a', 'b'],
+        project_deliverables=['解释'], checkpoints=['解释', '应用'])
+    result = online.evaluate_graph('基础目标', plan, material, chunks, 1)
+    assert len(calls) == 2 and calls[1]['selection_errors']
+    assert result['passed']
+    for dimension in result['semantic']['dimensions']:
+        evidence = dimension['evidence'][0]
+        assert evidence['chunk'] == 1 and evidence['quote'] == chunks[0]['snippet']
+
+
 def test_source_admission_rejects_fabricated_indices_and_low_quality(monkeypatch):
     pages = {}
     reviews = []

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from time import perf_counter
 from urllib.request import Request, urlopen
 from .prompt_policy import domain_neutral_instruction
+from .research_budget import model_request_timeout
 
 
 PROVIDERS = {
@@ -117,10 +118,11 @@ def tool_completion(messages, tools):
         payload["thinking"] = {"type": "disabled"}
     request = Request(PROVIDERS[config["provider"]]["url"], data=json.dumps(payload).encode(),
         headers={"Authorization": "Bearer " + config["api_key"], "Content-Type": "application/json"})
+    timeout = model_request_timeout()
     usage = _usage.get()
     if usage:
         usage.calls += 1
-    with urlopen(request, timeout=120) as response:
+    with urlopen(request, timeout=timeout) as response:
         data = json.load(response)
     if usage:
         usage.record(data.get("usage"))
@@ -156,10 +158,11 @@ def completion(instruction, context, streaming=False, max_tokens=900, *, json_ou
         data=json.dumps(payload).encode(),
         headers={"Authorization": "Bearer " + config["api_key"], "Content-Type": "application/json"},
     )
+    timeout = model_request_timeout()
     usage = _usage.get()
     if usage:
         usage.calls += 1
-    with urlopen(request, timeout=120) as response:
+    with urlopen(request, timeout=timeout) as response:
         if not streaming:
             data = json.load(response)
             if usage:

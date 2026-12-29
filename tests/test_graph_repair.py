@@ -8,6 +8,8 @@ from app import graph_pipeline as pipeline, online_learning as online, project_p
 from app.code_research import CodeWorkflow
 from test_project_path import sample, INTAKE
 
+BUILD_CORE = pipeline.build_core
+
 
 def evaluation(score, passed=None):
     return dict(score=score, passed=score >= 95 if passed is None else passed, shortfalls=[],
@@ -51,6 +53,49 @@ def test_high_score_cannot_override_a_critical_defect(monkeypatch):
     assert not result['passed'] and result['decision'] == 'patch'
 
 
+def test_review_transport_failure_retries_same_candidate_without_editing(monkeypatch):
+    calls = []
+    material = {'knowledge': {'nodes': ['kept']}}
+    def evaluate(goal, plan, candidate, bank, did):
+        calls.append(deepcopy(candidate))
+        candidate['changed_by_reviewer'] = True
+        if len(calls) == 1:
+            raise OSError('temporary transport failure')
+        return evaluation(98)
+    monkeypatch.setattr(online, 'evaluate_graph', evaluate)
+    history, artifacts = [{}], {}
+    result = pipeline.score_candidate('目标', None, material, [], 1, lambda *a: None, artifacts.__setitem__, history)
+    assert result['passed'] and result['review_count'] == 5 and len(calls) == 6
+    assert all(candidate == material for candidate in calls)
+    assert history[0]['evaluation_errors'][0]['review_number'] == 1
+
+
+def test_review_outage_preserves_original_and_reports_evaluation_failure(monkeypatch, configured_pipeline):
+    search, supplement, propose, *_ = configured_pipeline
+    judge = Mock(side_effect=OSError('provider unavailable'))
+    monkeypatch.setattr(online, 'evaluate_graph', judge)
+    artifacts = {}
+    with pytest.raises(online.GraphEvaluationError):
+        pipeline.build_code_material('目标', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert judge.call_count == 2 and propose.call_count == 1 and search.call_count == 1
+    assert len(artifacts['attempts']) == 1
+    assert artifacts['failure']['code'] == 'evaluation_failed'
+    assert artifacts['attempts'][0]['candidate']
+
+
+def test_empty_patch_stops_without_consuming_remaining_rounds(monkeypatch, configured_pipeline):
+    propose = configured_pipeline[2]
+    graph = configured_pipeline[3]
+    propose.side_effect = [graph, project_path.GraphRepairError('修复未产生有效修改')]
+    monkeypatch.setattr(online, 'evaluate_graph', lambda *a: evaluation(94))
+    artifacts = {}
+    with pytest.raises(project_path.GraphRepairError):
+        pipeline.build_code_material('目标', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert propose.call_count == 2 and len(artifacts['attempts']) == 2
+    assert artifacts['failure']['code'] == 'repair_stalled'
+    assert artifacts['attempts'][0]['candidate']
+
+
 @pytest.fixture
 def configured_pipeline(monkeypatch):
     graph, plan, sources = sample(False)
@@ -60,7 +105,7 @@ def configured_pipeline(monkeypatch):
         search_queries=['query one', 'query two'], code_evidence=[dict(example=j, path='main.py',
             start_line=1, end_line=1, quote='print(input_data)') for j in (1, 2)]) for i, stage in enumerate(plan.stages)])
     core = pipeline.CoreGraph(concepts=[pipeline.CoreConcept(**node.model_dump(exclude={'stage', 'quote', 'need'}),
-        block_id=f'b{i//2}') for i, node in enumerate(graph.concepts)], relations=graph.relations)
+        block_id=f'b{i//2}') for i, node in enumerate(graph.concepts)], relations=[r.model_dump() for r in graph.relations])
     bank = [dict(snippet=row['text'], section='原理', url='https://docs.python.org/' + str(i),
                  source_sha256=str(i)) for i, row in enumerate(sources)]
     search = Mock(return_value=[{'repository': 'owner/one'}, {'repository': 'other/two'}])
@@ -125,6 +170,14 @@ def test_evidence_bank_is_append_only_and_deduplicated():
     assert bank == chunks and len(accepted) == 1
 
 
+def test_already_read_excerpt_can_be_readmitted_without_duplicate_text():
+    chunk = dict(url='https://docs.python.org/a', section='定义', snippet='原文定义', source_sha256='a')
+    record = dict(url=chunk['url'], sha256='a', score=90, exact_quotes=True, authority='recognized_primary')
+    bank, accepted = [chunk.copy()], {}
+    online.extend_bank(bank, accepted, [chunk], {'accepted': [record]})
+    assert bank == [chunk] and accepted[chunk['url']] == record
+
+
 def test_external_access_failure_stops_without_six_repeated_calls(monkeypatch, configured_pipeline):
     search = configured_pipeline[0]
     search.side_effect = pipeline.GitHubAccessError('GitHub访问受限')
@@ -134,6 +187,87 @@ def test_external_access_failure_stops_without_six_repeated_calls(monkeypatch, c
     assert search.call_count == 1
     assert artifacts['attempts'][0]['decision'] == 'blocked_external_access'
     assert 'evaluation' not in artifacts
+
+
+def test_exhausted_example_search_stops_without_six_new_searches(monkeypatch, configured_pipeline):
+    search = configured_pipeline[0]
+    search.side_effect = pipeline.ExampleSearchExhausted('没有合格案例，已保留拒绝记录')
+    artifacts = {}
+    with pytest.raises(pipeline.ExampleSearchExhausted, match='没有合格案例'):
+        pipeline.build_code_material('图像分类', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert search.call_count == 1
+    assert len(artifacts['attempts']) == 1
+    assert artifacts['attempts'][0]['decision'] == 'search_exhausted'
+    assert artifacts['repair_status']['decision'] == 'search_exhausted'
+
+
+def test_retrieval_budget_failure_stops_without_restarting(monkeypatch, configured_pipeline):
+    search = configured_pipeline[0]
+    search.side_effect = pipeline.ResearchBudgetExceeded('time_budget_exceeded')
+    artifacts = {}
+    with pytest.raises(pipeline.ResearchBudgetExceeded):
+        pipeline.build_code_material('目标', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert search.call_count == 1
+    assert artifacts['attempts'][0]['decision'] == 'time_budget_exceeded'
+
+
+def test_workflow_failure_reports_actual_stage_without_graph_rounds(monkeypatch, configured_pipeline):
+    operation = Mock(side_effect=pipeline.WorkflowSynthesisError('综合代码流程失败：证据编号越界'))
+    monkeypatch.setattr(pipeline, 'synthesize', operation)
+    artifacts = {}
+    with pytest.raises(pipeline.WorkflowSynthesisError, match='证据编号越界'):
+        pipeline.build_code_material('目标', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert operation.call_count == 1 and len(artifacts['attempts']) == 1
+    assert artifacts['failure']['stage'] == 'workflow'
+    assert artifacts['attempts'][0]['decision'] == 'workflow_failed'
+    assert 'evaluation' not in artifacts
+
+
+def test_incomplete_stage_does_not_claim_failed_scores(monkeypatch, configured_pipeline):
+    monkeypatch.setattr(pipeline, 'build_core', Mock(side_effect=ValueError('测试核心图谱证据缺失')))
+    artifacts = {}
+    with pytest.raises(ValueError, match='核心图谱连续重试后仍失败：测试核心图谱证据缺失'):
+        pipeline.build_code_material('目标', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert artifacts['failure']['stage'] == 'core_graph'
+    assert 'evaluation' not in artifacts
+
+
+def test_core_relation_types_are_constrained_in_model_schema():
+    schema = pipeline.CoreGraph.model_json_schema()
+    assert set(schema['$defs']['CoreRelation']['properties']['type']['enum']) == {'prerequisite', 'contains', 'is_a', 'related'}
+
+
+def test_core_validation_feedback_is_sent_to_generator(monkeypatch, configured_pipeline):
+    core, workflow = configured_pipeline[5], configured_pipeline[4]
+    examples = [{'repository': 'owner/repo', 'commit': 'abc', 'files': [
+        {'path': 'main.py', 'content': 'print(input_data)', 'url': 'https://example.com/code', 'sha256': 'x'}]}]
+    observed = []
+    def generate(prompt, context, *args, **kwargs):
+        observed.append(context)
+        result = core.model_copy(deep=True)
+        result.relations[0].target = result.relations[0].source
+        return result
+    monkeypatch.setattr(online, 'structured', generate)
+    with pytest.raises(ValueError, match='自环'):
+        BUILD_CORE('目标', workflow, examples, 1, ['前一轮错误'])
+    assert observed[0]['validation_errors'] == ['前一轮错误']
+
+
+@pytest.mark.parametrize('stage', ['synthesize', 'build_core', 'design', 'supplement'])
+def test_setup_failure_reuses_completed_stages_instead_of_searching_again(monkeypatch, configured_pipeline, stage):
+    search, supplement, propose, graph, workflow, core, bank = configured_pipeline
+    _, plan, _ = sample(False)
+    outputs = {'synthesize': workflow, 'build_core': (core, deepcopy(bank)),
+               'design': plan, 'supplement': [{'block_id': 'b0'}]}
+    operation = Mock(side_effect=[ValueError('temporary stage failure'), outputs[stage]])
+    monkeypatch.setattr(project_path if stage == 'design' else pipeline, stage, operation)
+    monkeypatch.setattr(online, 'evaluate_graph', lambda *args: evaluation(98))
+    artifacts = {}
+    result = pipeline.build_code_material('图像分类', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert result['material']['status'] == 'ready'
+    assert operation.call_count == 2 and search.call_count == 1
+    assert len(artifacts['generation_sources']) == 1
+    assert artifacts['attempts'][0]['decision'] == 'retry_incomplete'
 
 
 def test_single_example_can_continue_through_five_reviews(monkeypatch, configured_pipeline):

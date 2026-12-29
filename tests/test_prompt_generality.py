@@ -14,11 +14,12 @@ from app.prompt_policy import DOMAIN_NEUTRAL_POLICY, domain_neutral_instruction
 
 FORBIDDEN = ('梯度', '学习率', '反向传播', '岭回归', '最小二乘', '交叉验证', '过拟合',
              '混淆矩阵', '交叉熵', 'SGD', 'zero_grad', 'requires_grad', 'grad_fn',
-             'loss.backward', 'optimizer.step', 'PyTorch', 'FastAPI', 'scikit-learn', 'CNN', 'NCHW')
+             'loss.backward', 'optimizer.step', 'PyTorch', 'FastAPI', 'scikit-learn', 'CNN', 'NCHW',
+             '少样本', 'RGB', 'transforms', 'softmax', '原型网络', '主键')
 APP = Path(__file__).resolve().parents[1] / 'app'
 PROMPT_MODULES = ('agents', 'online_learning', 'project_path', 'guided_learning', 'pedagogy',
                   'project_workflow', 'code_research', 'graph_pipeline', 'dialogue_branch',
-                  'studio_agents', 'section_practice', 'reinforcement', 'teaching_links', 'prompt_policy')
+                  'studio_agents', 'section_practice', 'reinforcement', 'teaching_links', 'prompt_policy', 'graph_contract')
 
 
 @pytest.mark.parametrize('module', PROMPT_MODULES)

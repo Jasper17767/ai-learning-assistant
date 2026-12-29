@@ -1,4 +1,5 @@
 import hashlib
+import io
 import ipaddress
 import re
 import socket
@@ -8,9 +9,12 @@ from xml.etree import ElementTree
 
 import requests
 from lxml import html
+from pypdf import PdfReader
+from .research_budget import current_budget
 
 
 OFFICIAL_HOSTS = {
+    'arxiv.org', 'proceedings.mlr.press', 'proceedings.neurips.cc', 'papers.nips.cc',
     "pytorch.org", "docs.pytorch.org", "scikit-learn.org", "numpy.org",
     "pandas.pydata.org", "docs.python.org", "d2l.ai", "zh.d2l.ai",
     "tensorflow.org", "www.tensorflow.org", "keras.io", "sqlite.org",
@@ -71,14 +75,17 @@ def checked_url(value):
     return urlunsplit((parts.scheme, parts.netloc.lower(), parts.path or "/", parts.query, ""))
 
 
-def download(url, limit=2_000_000, headers=None):
+def download(url, limit=2_000_000, headers=None, session=None, read_timeout=22):
     origin = urlsplit(url).hostname
     for attempt in range(5):
         url = checked_url(url)
         request_headers = {"User-Agent": "AILearningAssistant/1.0 (educational source verification)", **(headers or {})}
         if urlsplit(url).hostname != origin:
             request_headers.pop("Authorization", None)
-        with requests.get(url, timeout=(8, 22), stream=True, allow_redirects=False,
+        request = session.get if session is not None else requests.get
+        budget = current_budget()
+        remaining = budget.remaining() if budget else 120
+        with request(url, timeout=(min(8, read_timeout, remaining), min(read_timeout, remaining)), stream=True, allow_redirects=False,
                           headers=request_headers) as response:
             if response.is_redirect:
                 url = urljoin(url, response.headers["Location"])
@@ -94,6 +101,8 @@ def download(url, limit=2_000_000, headers=None):
                 raise
             blocks, size = [], 0
             for block in response.iter_content(32768):
+                if budget:
+                    budget.remaining()
                 size += len(block)
                 if size > limit:
                     raise ValueError("网页超过下载上限")
@@ -113,10 +122,17 @@ def search_web(query):
 
 def read_page(url):
     final, raw, content_type = download(url)
-    if "html" not in content_type and "text/plain" not in content_type:
-        raise ValueError("当前联网资料支持 HTML 或纯文本网页")
+    if not any(kind in content_type for kind in ('html', 'text/plain', 'application/pdf')):
+        raise ValueError("当前联网资料支持 HTML、PDF 或纯文本网页")
     links = []
-    if "html" in content_type:
+    if 'application/pdf' in content_type:
+        reader = PdfReader(io.BytesIO(raw))
+        if reader.is_encrypted or len(reader.pages) > 40:
+            raise ValueError('PDF 加密或超过40页完整阅读预算')
+        text = ' '.join((page.extract_text() or '') for page in reader.pages)
+        text = ' '.join(text.split())
+        title = str((reader.metadata or {}).get('/Title') or final.rsplit('/', 1)[-1])[:240]
+    elif "html" in content_type:
         tree = html.fromstring(raw)
         title = " ".join(" ".join(tree.xpath("//title/text()")).split())[:240]
         if re.search(r"page not found|404 not found|access denied|captcha", title, re.I):

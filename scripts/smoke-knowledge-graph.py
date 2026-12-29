@@ -36,7 +36,11 @@ def main():
             if not selected:
                 raise RuntimeError('An existing course with a ready material graph is required.')
             uid, course_id, _ = selected
-            title = json.loads(target.execute("SELECT body FROM items WHERE kind='course' AND id=?", (course_id,)).fetchone()[0])['name']
+            course = json.loads(target.execute("SELECT body FROM items WHERE kind='course' AND id=?", (course_id,)).fetchone()[0])
+            # Only the temporary database is renamed: repeated user goals may share a title.
+            title = course['name'] + ' [UI check ' + str(course_id) + ']'
+            target.execute("UPDATE items SET body=? WHERE kind='course' AND id=?",
+                           (json.dumps({**course, 'name': title}, ensure_ascii=False), course_id))
             token = secrets.token_urlsafe(32)
             target.execute('INSERT INTO tokens VALUES (?,?,?)', (hashlib.sha256(token.encode()).hexdigest(), uid, int(time.time()) + 900))
         source.close()
@@ -93,7 +97,10 @@ def main():
                 checks['default_prerequisite_edges'] = edge_count
                 quality_response = page.request.get(base + f'/api/courses/{course_id}/material',
                     headers={'Authorization': 'Bearer ' + token})
-                quality = quality_response.json()['data']['knowledge']['quality']
+                knowledge = quality_response.json()['data']['knowledge']
+                quality = knowledge['quality']
+                focus_id = next(edge['from'] for edge in knowledge['edges'] if edge['type'] == 'prerequisite')
+                focus_label = next(node['label'] for node in knowledge['nodes'] if node['id'] == focus_id)
                 reports = quality.get('documents', [])
                 old_reports = [report for report in reports if (report.get('version') or 0) < quality['version']]
                 if old_reports and len(old_reports) < len(reports) and quality['status'] == 'mixed_versions':
@@ -118,14 +125,14 @@ def main():
                 for label in ('组成', '特化', '相关'):
                     panel.get_by_role('checkbox', name=re.compile('^' + label)).uncheck()
                 search = panel.get_by_role('searchbox', name='搜索知识点')
-                search.fill('反向传播')
+                search.fill(focus_label)
                 search.press('Enter')
-                assert panel.get_by_role('heading', name='反向传播', exact=True).is_visible()
+                assert panel.get_by_role('heading', name=focus_label, exact=True).is_visible()
                 checks['search_and_keyboard_selection'] = True
                 search.fill('')
                 panel.get_by_role('button', name='课程图谱', exact=True).click()
                 panel.get_by_role('button', name='学生画像', exact=True).click()
-                assert panel.get_by_role('heading', name='反向传播', exact=True).is_visible()
+                assert panel.get_by_role('heading', name=focus_label, exact=True).is_visible()
                 checks['selection_preserved_across_views'] = True
                 panel.get_by_role('checkbox', name='仅看选中点的先修／后续路径').check()
                 assert panel.locator('.kg-node').count() < node_count
@@ -172,7 +179,7 @@ def main():
                 page.set_viewport_size({'width': 1500, 'height': 1080})
                 page.get_by_role('button', name='知识图谱', exact=True).click()
                 panel.locator('.kg-node').first.wait_for()
-                panel.get_by_role('searchbox', name='搜索知识点').fill('反向传播')
+                panel.get_by_role('searchbox', name='搜索知识点').fill(focus_label)
                 panel.get_by_role('searchbox', name='搜索知识点').press('Enter')
                 panel.get_by_role('searchbox', name='搜索知识点').fill('')
                 panel.get_by_role('button', name='学生画像', exact=True).click()
