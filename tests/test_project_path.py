@@ -36,6 +36,19 @@ def test_bad_quote_and_backwards_edges():
         assemble(g,p,s,1)
 
 
+def test_quote_may_match_any_cited_source_without_changing_citations():
+    graph, plan, sources = sample(False)
+    graph.concepts[0].sources = [2, 1]
+    result = assemble(graph, plan, sources, 1)
+    node = next(n for n in result['knowledge']['nodes'] if n['label'] == graph.concepts[0].label)
+    assert node['quote_chunk'] == 1
+    assert {ref['chunk'] for ref in node['sources']} == {1, 2}
+    assert graph.concepts[0].sources == [2, 1]
+    graph.concepts[0].sources = [2]
+    with pytest.raises(ValueError, match='依据'):
+        assemble(graph, plan, sources, 1)
+
+
 @pytest.mark.parametrize("goal", ["学习手写数字识别", "道路图像分割"])
 def test_publish_and_dialogue(tmp_path,monkeypatch,goal):
     monkeypatch.setattr(main, "DB", tmp_path / "project.sqlite3")
@@ -85,3 +98,96 @@ def test_intent():
     assert intent_of("代码报错怎么办？")=="debug"
     assert intent_of("能举个例子吗？")=="example"
     assert intent_of("下一步")=="advance"
+
+
+def test_project_api_retains_account_failure_without_publishing(tmp_path, monkeypatch):
+    from app.model import ModelServiceError
+    monkeypatch.setattr(main, 'DB', tmp_path / 'account-error.sqlite3')
+    monkeypatch.delenv('LEARNING_MYSQL_URL', raising=False)
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'private-test-key')
+    monkeypatch.setattr(online_api.pool, 'submit', lambda f, *args: f(*args))
+    def build(*args, **kwargs):
+        error = ModelServiceError(402, 'deepseek')
+        error.stage = 'supplement'
+        raise error
+    monkeypatch.setattr(online_api, 'build_online_material', build)
+    with TestClient(main.app) as client:
+        token = client.post('/api/auth/register', json=dict(username='learner', password='test-pass')).json()['data']['token']
+        client.headers['Authorization'] = 'Bearer ' + token
+        job = client.post('/api/projects', json=dict(goal='整理文本并核对结果', intake=INTAKE)).json()['data']
+        saved = client.get(f'/api/courses/{job["course_id"]}/research/{job["id"]}').json()['data']
+        assert saved['status'] == 'failed' and saved['failure']['code'] == 'model_insufficient_balance'
+        assert saved['failure']['stage'] == 'supplement' and saved['failure']['retryable'] is False
+        assert '余额不足' in saved['message'] and 'private-test-key' not in json.dumps(saved)
+        assert not saved.get('session_id')
+
+
+def test_plan_does_not_wrap_or_retry_account_failure(monkeypatch):
+    from app import model, online_learning, project_path
+    calls = []
+    def fail(*args, **kwargs):
+        calls.append(1)
+        raise model.ModelServiceError(402, 'deepseek')
+        yield
+    monkeypatch.setattr(online_learning, 'completion', fail)
+    with pytest.raises(model.ModelServiceError):
+        project_path.design('整理文本并核对结果', INTAKE)
+    assert len(calls) == 1
+
+
+def test_plan_can_start_with_code_but_requires_safe_practice_paths():
+    _, plan, _ = sample(False)
+    data = plan.model_dump()
+    data['stages'][0]['path'] = 'inspect.py'
+    assert ProjectPlan.model_validate(data).stages[0].path == 'inspect.py'
+    data['stages'][0]['path'] = '../inspect.py'
+    with pytest.raises(ValueError):
+        ProjectPlan.model_validate(data)
+    for stage in data['stages']:
+        stage['path'] = ''
+    with pytest.raises(ValueError, match='至少包含一个'):
+        ProjectPlan.model_validate(data)
+
+
+def test_plan_generation_excludes_known_artifacts_and_retries_mapping(monkeypatch):
+    from app import online_learning as online, project_path
+    _, plan, _ = sample(False)
+    draft = plan.model_dump(exclude={'code_workflow', 'core_graph'})
+    workflow = {'blocks': [{'id': f'b{i}', 'title': s.title} for i, s in enumerate(plan.stages)]}
+    for stage in draft['stages']:
+        stage.pop('title')
+    draft['stages'] = {f'stage_{i}': stage for i, stage in enumerate(draft['stages'])}
+    core = {'concepts': [{'id': 'existing'}]}
+    calls = []
+    def completion(prompt, context, **options):
+        calls.append(context)
+        schema = json.loads(prompt.split('JSON 对象：', 1)[1])
+        assert 'code_workflow' not in schema['properties']
+        assert 'core_graph' not in schema['properties']
+        assert schema['additionalProperties'] is False
+        output = json.loads(json.dumps(draft))
+        if len(calls) == 1:
+            output['stages']['不存在的阶段键'] = output['stages'].pop('stage_0')
+        else:
+            output['stages'] = dict(reversed(list(output['stages'].items())))
+        yield json.dumps(output)
+    monkeypatch.setattr(online, 'completion', completion)
+    result = project_path.design('整理文本并检验结果', INTAKE, workflow, core, ['上次计划错误'])
+    assert len(calls) == 2
+    assert calls[0]['validation_errors'] == ['上次计划错误']
+    assert 'stage_0' in calls[1]['format_errors'][0]
+    assert result.code_workflow == workflow and result.core_graph == core
+    assert [s.title for s in result.stages] == [s.title for s in plan.stages]
+    assert isinstance(result, online.ResearchPlan)
+
+
+def test_plan_generation_stops_after_three_requests(monkeypatch):
+    from app import online_learning as online, project_path
+    calls = []
+    def completion(*args, **kwargs):
+        calls.append(1)
+        yield '{"title":'
+    monkeypatch.setattr(online, 'completion', completion)
+    with pytest.raises(project_path.PlanGenerationError, match='教学计划生成失败'):
+        project_path.design('整理文本并检验结果', INTAKE)
+    assert len(calls) == 3

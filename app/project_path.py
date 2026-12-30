@@ -1,14 +1,14 @@
 """Project first: plan observable outcomes, ground the concepts, then bind work."""
 import re
 from typing import Literal
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
 from .course_material import (Concept, Knowledge, Lesson, Design, build_knowledge, concept_id,
                               build_teaching_plan, prerequisite_order, course_material)
 from .guided_learning import validate_path, make_sections, fingerprint
 from .knowledge_quality import QUALITY_VERSION
 from .graph_contract import GRAPH_CONTRACT
-from .online_learning import ResearchPlan, structured, GraphPatch, apply_graph_patch
+from .online_learning import ResearchScope, ResearchPlan, structured, GraphPatch, apply_graph_patch
 
 
 class Intake(BaseModel):
@@ -30,8 +30,7 @@ class Intake(BaseModel):
                 "pace": "分步引导" if gaps or self.vision == "刚开始" else "先尝试再讲解"}
 
 
-class Stage(BaseModel):
-    title: str = Field(min_length=3, max_length=60)
+class StageContent(BaseModel):
     problem: str = Field(min_length=6, max_length=160)
     output: str = Field(min_length=4, max_length=140)
     activity: str = Field(min_length=5, max_length=200)
@@ -40,15 +39,23 @@ class Stage(BaseModel):
     criteria: list[str] = Field(min_length=2, max_length=5)
 
 
-class ProjectPlan(ResearchPlan):
+class Stage(StageContent):
+    title: str = Field(min_length=3, max_length=60)
+
+
+class WorkflowPlanDraft(ResearchScope):
+    model_config = ConfigDict(extra='forbid')
+    stages: dict[str, StageContent]
+
+
+class ProjectPlanDraft(ResearchScope):
+    model_config = ConfigDict(extra='forbid')
     stages: list[Stage] = Field(min_length=3, max_length=9)
 
     @model_validator(mode="after")
     def order(self):
-        if re.search(r"[A-Za-z_]\w*\.[A-Za-z_]\w*|[A-Za-z_]\w*\([^)]*\)|\[[A-Z]\s*,", self.stages[0].problem):
-            raise ValueError("首个问题应从项目输入和用途出发，暂缓框架细节")
-        if self.stages[0].path or not any(s.path for s in self.stages):
-            raise ValueError("首阶段先观察具体样例，后续必须有可提交的 Python 实践")
+        if not any(s.path for s in self.stages):
+            raise ValueError("项目计划必须至少包含一个可提交代码的实践阶段，并填写相对.py路径")
         if len({s.title for s in self.stages}) != len(self.stages):
             raise ValueError("阶段重复")
         for s in self.stages:
@@ -59,16 +66,54 @@ class ProjectPlan(ResearchPlan):
         return self
 
 
-def design(goal, intake, workflow=None, core=None):
+class ProjectPlan(ProjectPlanDraft, ResearchPlan):
+    pass
+
+
+class PlanGenerationError(ValueError):
+    pass
+
+
+def design(goal, intake, workflow=None, core=None, feedback=()):
+    def finalize(draft):
+        if isinstance(draft, WorkflowPlanDraft):
+            stages = draft.stages.model_dump() if isinstance(draft.stages, BaseModel) else draft.stages
+            if set(stages) != {f'stage_{i}' for i in range(len(workflow['blocks']))}:
+                raise ValueError("每个流程块必须对应一个阶段，阶段键必须与Schema一致")
+            payload = draft.model_dump(exclude={'stages'})
+            payload['stages'] = [dict(title=block['title'], **stages[f'stage_{i}'])
+                                 for i, block in enumerate(workflow['blocks'])]
+            return ProjectPlan(**payload, code_workflow=workflow, core_graph=core or {})
+        if workflow and [s.title for s in draft.stages] != [b['title'] for b in workflow['blocks']]:
+            raise ValueError("项目阶段必须与代码流程块一一对应并保持顺序，标题逐字照抄")
+        return ProjectPlan(**draft.model_dump(), code_workflow=workflow or {}, core_graph=core or {})
+
+    try:
+        return _design(goal, intake, workflow, core, feedback, finalize)
+    except (ValueError, OSError) as error:
+        raise PlanGenerationError("教学计划生成失败，已保留案例、流程和核心图谱：" + str(error)) from error
+
+
+def _design(goal, intake, workflow, core, feedback, finalize):
+    schema, bindings = ProjectPlanDraft, {}
+    if workflow:
+        bindings = {f'stage_{i}': {'block_id': block['id'], 'title': block['title']}
+                    for i, block in enumerate(workflow['blocks'])}
+        stages_schema = create_model('BoundWorkflowStages', __config__=ConfigDict(extra='forbid'),
+                                     **{key: (StageContent, ...) for key in bindings})
+        schema = create_model('BoundWorkflowPlanDraft', __base__=WorkflowPlanDraft, stages=(stages_schema, ...))
     return structured(
-        GRAPH_CONTRACT + "以code_workflow的blocks为流程主线，按相同顺序一块对应一阶段，阶段总数必须一致，标题照抄块标题。从用户想完成的作品出发，规划顺序相连的阶段，每阶段消费上一步产出，写清实际问题、产出、学生操作和可观察的验收标准。"
-        "首阶段围绕一份具体输入和期望输出提出一个日常语言问题，不用框架、代码、维度符号或未讲术语，path留空。"
-        "后续需提交代码的阶段给相对.py路径，其余留空。最后在新输入或独立条件下检验目标产出。"
-        "已提供code_workflow时阶段标题逐字照抄blocks.title，即使标题不是动宾短语也不得改写。没有code_workflow时阶段标题使用动宾短语。"
+        GRAPH_CONTRACT + "以code_workflow的blocks为流程主线，一块对应一阶段，阶段总数必须一致。从用户想完成的作品出发，规划顺序相连的阶段，每阶段消费上一步产出，写清实际问题、产出、学生操作和可观察的验收标准。"
+        "首阶段围绕具体输入和期望输出提问，根据初测安排观察、解释或简单实践；初学者使用日常语言，避免未经说明的术语。"
+        "需提交代码的阶段填写相对.py路径，其余留空；至少一个阶段有代码实践，首阶段也可按实际任务提交代码。最后在新输入或独立条件下检验目标产出。"
+        "已提供code_workflow时，stages为按Schema固定键的对象，每个键对应stage_bindings中的流程块，只填写该阶段的教学内容；标题和顺序由程序绑定，无需生成title或block_id。没有code_workflow时阶段标题使用动宾短语。"
         "按实际目标区分任务对象、输入输出和描述粒度，不假定具体样本、属性数值、工具或实现架构。"
         "再从产出反推必要知识，递归到学生能理解的基础，初测仅用于安排支架，不推定已掌握。"
-        "每阶段通常首次引入1到3个概念，必要时最多5个，按知识完整性确定数量。查询覆盖基础定义、任务评价与可操作例子。",
-        {"goal": goal, "intake": intake, "code_workflow": workflow, "core_graph": core}, ProjectPlan)
+        "每阶段通常首次引入1到3个概念，必要时最多5个，按知识完整性确定数量。查询覆盖基础定义、任务评价与可操作例子。"
+        "只生成计划字段，各字段简洁，criteria每项一句；code_workflow和core_graph由程序原样绑定，不得在输出中复制案例、代码、流程或图谱。",
+        {"goal": goal, "intake": intake, "code_workflow": workflow, "core_graph": core,
+         "validation_errors": list(feedback), "stage_bindings": bindings}, schema,
+        max_tokens=8500, max_attempts=3, validate_output=finalize)
 
 
 class Grounded(Concept):
@@ -81,19 +126,86 @@ class Mapped(Knowledge):
     concepts: list[Grounded] = Field(min_length=6, max_length=40)
 
 
+class SelectedGrounded(Concept):
+    stage: int = Field(ge=1, le=9)
+    quote_id: str = Field(min_length=1, max_length=40)
+    need: str = Field(min_length=5, max_length=140)
+
+
+class SelectedMapped(Knowledge):
+    concepts: list[SelectedGrounded] = Field(min_length=6, max_length=40)
+
+
 def compact(text):
     return re.sub(r"\s+", "", text).casefold()
 
 
+def quote_fragments(sources):
+    """Offer bounded, literal spans from each admitted source; never join sources."""
+    fragments = []
+    for source in sources:
+        text, start = source['text'], 0
+        while start < len(text):
+            end = min(start + 250, len(text))
+            if end < len(text):
+                boundaries = list(re.finditer(r'[.!?。！？;；]\s|\n', text[start + 100:end]))
+                if boundaries:
+                    end = start + 100 + boundaries[-1].end()
+                elif len(text) - end < 8:
+                    end = len(text) - 8
+            quote = text[start:end].strip()
+            if len(quote) >= 8 and len(compact(quote)) >= 6:
+                fragments.append(dict(id=f's{source["id"]}_{start}', source=source['id'], text=quote))
+            start = end
+    return fragments
+
+
+class QuoteValidationError(ValueError):
+    def __init__(self, issues):
+        self.issues = issues
+        super().__init__('缺少可逐字核对的概念依据：' + '；'.join(
+            f'{item["label"]}（id={item["id"]}，引用={item["sources"]}）' for item in issues))
+
+
+def quote_issues(graph, sources):
+    texts = {s["id"]: compact(s["text"]) for s in sources}
+    return [dict(id=node.id, label=node.label, sources=node.sources, quote=node.quote,
+                 reason='引文须连续摘自至少一个已引用资料块；不能改写、跨块拼接或引用未列出的资料')
+            for node in graph.concepts if len(compact(node.quote)) < 6 or not any(
+                compact(node.quote) in texts.get(ref, '') for ref in node.sources)]
+
+
+def validate_quotes(graph, sources):
+    issues = quote_issues(graph, sources)
+    if issues:
+        raise QuoteValidationError(issues)
+    return graph
+
+
+def bind_quotes(selected, fragments):
+    index = {fragment['id']: fragment for fragment in fragments}
+    payload = selected.model_dump()
+    nodes = payload.get('concepts', payload.get('update_concepts', []))
+    for node in nodes:
+        quote_id = node.pop('quote_id')
+        fragment = index.get(quote_id)
+        if fragment is None or fragment['source'] not in node['sources']:
+            raise ValueError(f'节点 {node["id"]} 的quote_id={quote_id}不存在或不在该节点sources中')
+        node['quote'] = fragment['text']
+    return payload
+
+
 def assemble(graph, plan, sources, did):
+    validate_quotes(graph, sources)
     texts = {s["id"]: compact(s["text"]) for s in sources}
     groups = [[] for _ in plan.stages]
     index = {}
+    quote_chunks = {}
     for node in graph.concepts:
         if node.stage > len(groups) or node.kind != "concept":
             raise ValueError("阶段编号或概念类型错误：" + node.label)
-        if len(compact(node.quote)) < 6 or compact(node.quote) not in texts.get(node.sources[0], ""):
-            raise ValueError("缺少可逐字核对的概念依据：" + node.label)
+        quote_chunk = next((ref for ref in node.sources if compact(node.quote) in texts.get(ref, "")), None)
+        quote_chunks[node.id] = quote_chunk
         groups[node.stage-1].append(node.id)
         index[node.id] = node.stage
     if any(not 1 <= len(group) <= 5 for group in groups):
@@ -115,7 +227,7 @@ def assemble(graph, plan, sources, did):
         prerequisite_order([v["id"] for v in concepts.values()],
                            [{**e, "type": "prerequisite"} for e in edges if e["type"] == kind])
     for node in graph.concepts:
-        concepts[node.id].update(need=node.need, stage=node.stage, quote=node.quote, quote_chunk=node.sources[0])
+        concepts[node.id].update(need=node.need, stage=node.stage, quote=node.quote, quote_chunk=quote_chunks[node.id])
     order = prerequisite_order([v["id"] for v in concepts.values()], edges)
     lessons = []
     for i, (s, ids) in enumerate(zip(plan.stages, groups), 1):
@@ -132,46 +244,75 @@ class RepairPatch(GraphPatch):
     update_concepts: list[Grounded] = Field(default_factory=list, max_length=40)
 
 
+class SelectedRepairPatch(GraphPatch):
+    update_concepts: list[SelectedGrounded] = Field(default_factory=list, max_length=40)
+
+
 class GraphRepairError(ValueError):
-    pass
+    def __init__(self, message, patch_attempts=None):
+        super().__init__(message)
+        self.patch_attempts = patch_attempts or []
 
 
 def propose(goal, plan, sources, feedback, intake, previous):
+    fragments = quote_fragments(sources)
+    evidence = {'source_catalog': [{key: value for key, value in source.items() if key != 'text'}
+                                   for source in sources], 'quote_fragments': fragments}
     if previous is not None:
-        patch = structured(
-            GRAPH_CONTRACT + "只修复反馈明确指出的问题，保留正确部分及原编号。update_concepts为修改或新增后的完整概念。"
-            "每阶段1至5个概念，stage从1开始，quote必须逐字摘自sources首个编号的原文。"
-            "保留plan.core_graph的核心知识语义，不要求保留原来的节点划分。允许合并同义节点、拆分复合节点，"
-            "合并或改名时将原核心名称保留在aliases中，以便核对覆盖。更新所有受影响的边并删除被合并节点。"
-            "区分概念定义与实现变体、机制与展示形式，不把不同实现的运行步骤混成统一强先修。"
-            "每条反馈先按原文和现有定义核实；互相矛盾的意见以可核验事实与建模规则为准，"
-            "禁止撤销已有正确修复来迎合相反意见。使用真实原理或代码证据支持各自定义和用途。"
-            "审核每条已有prerequisite，若仅由运行先后、输入产生或一种可替代实现支撑，应改为related并保留解释。"
-            "sources字段可以包含多个编号，首个支撑quote，其余支撑定义与原理。若反馈指出缺少联网原理证据，"
-            "必须更新该节点sources，选择真实官方教程或论文片段，不能返回空补丁。"
-            "remove_relations精确删除错边，add_relations增加或替换有理由和引用的边。"
-            "先修从必要基础指向后续，不得违反阶段顺序。缺少依据不得编造。"
-            "评分意见中的concept:编号是展示编号，public_to_source_ids将其映射回previous的原编号。"
-            "补丁update_concepts.id和边端点必须使用previous原编号，严禁将展示编号当成新增节点。",
-            {"goal": goal, "plan": plan.model_dump(), "sources": sources, "intake": intake,
-             "previous": previous.model_dump(), "repair": feedback,
-             "public_to_source_ids": {concept_id(node.label): node.id for node in previous.concepts}}, RepairPatch, max_tokens=7500)
-        graph = apply_graph_patch(previous, patch, Mapped)
-        if graph == previous:
-            raise GraphRepairError("修复未产生有效修改；反馈可能缺少可执行依据，已保留候选图谱与评分证据")
-        return graph
+        attempts = []
+
+        def apply_selected_patch(selected):
+            attempt = {'selected_patch': selected.model_dump()}
+            attempts.append(attempt)
+            try:
+                patch = RepairPatch.model_validate(bind_quotes(selected, fragments))
+                graph = apply_graph_patch(previous, patch, Mapped)
+                validate_quotes(graph, sources)
+                if graph == previous:
+                    raise ValueError('补丁未改变任何节点或关系；请按repair和quote_issues指定的原编号提交实际修改')
+                return graph
+            except ValueError as error:
+                attempt['validation_error'] = str(error)
+                raise
+
+        try:
+            return structured(
+                GRAPH_CONTRACT + "只修复反馈明确指出的问题，保留正确部分及原编号。update_concepts为修改或新增后的完整概念。"
+                "每阶段1至5个概念，stage从1开始。quote_id选择quote_fragments中的片段id，程序原样回填quote；片段source必须列入该节点sources。"
+                "选择能直接支持定义的原文片段，不生成或改写引文，不拼接资料块。逐一修复quote_issues中的所有节点。"
+                "保留plan.core_graph的核心知识语义，不要求保留原来的节点划分。允许合并同义节点、拆分复合节点，"
+                "合并或改名时将原核心名称保留在aliases中，以便核对覆盖。更新所有受影响的边并删除被合并节点。"
+                "区分概念定义与实现变体、机制与展示形式，不把不同实现的运行步骤混成统一强先修。"
+                "每条反馈先按原文和现有定义核实；互相矛盾的意见以可核验事实与建模规则为准，"
+                "禁止撤销已有正确修复来迎合相反意见。使用真实原理或代码证据支持各自定义和用途。"
+                "审核每条已有prerequisite，若仅由运行先后、输入产生或一种可替代实现支撑，应改为related并保留解释。"
+                "sources字段可以包含多个编号，所选片段引用其中之一，其余支撑定义与原理。若反馈指出缺少联网原理证据，"
+                "必须更新该节点sources，选择真实官方教程或论文片段，不能返回空补丁。"
+                "remove_relations精确删除错边，add_relations增加或替换有理由和引用的边。"
+                "先修从必要基础指向后续，不得违反阶段顺序。缺少依据不得编造。"
+                "评分意见中的concept:编号是展示编号，public_to_source_ids将其映射回previous的原编号。"
+                "补丁update_concepts.id和边端点必须使用previous原编号，严禁将展示编号当成新增节点。",
+                {"goal": goal, "plan": plan.model_dump(), **evidence, "intake": intake,
+                 "previous": previous.model_dump(), "repair": feedback,
+                 "quote_issues": quote_issues(previous, sources),
+                 "public_to_source_ids": {concept_id(node.label): node.id for node in previous.concepts}},
+                SelectedRepairPatch, max_tokens=7500, max_attempts=3, validate_output=apply_selected_patch)
+        except ValueError as error:
+            raise GraphRepairError('修复补丁连续三次未通过校验；已保留候选图谱、逐次补丁与具体错误：' + str(error), attempts) from error
     return structured(
         GRAPH_CONTRACT + "以plan.core_graph为核心，按plan.code_workflow逐块补全定义与必要基础，不能遗漏流程块的知识需求。按已定阶段从真实资料提取知识图谱。stage为首次需要该概念的阶段编号，从1开始，每阶段1至5个，至少6个。"
         "核心图谱是待完善的语义线索，允许合并同义节点和拆分复合节点，aliases保留原核心名称以核验覆盖。"
         "概念kind只用concept，按学习者基础补齐理解下一步所需的最小前置知识，首阶段从可观察对象出发。"
         "need说明为什么本阶段需要此知识。项目标题、操作、API均不可作为知识点。同义合并。"
-        "每个概念的quote必须连续逐字摘自sources首个编号的原文，保留原语言，8到250字符，需能支持定义。"
+        "每个概念的quote_id必须选择quote_fragments中的片段id，片段source必须列入该节点sources；程序原样回填quote。"
+        "选择能直接支持定义的原文片段，不生成或改写引文，不拼接资料块。"
         "原理定义优先引用官方教程或论文，实现行为和用途可引用代码。sources允许多个编号。"
         "每条边给reason和来源编号。prerequisite仅从必要基础指向依赖者，至少2条，不可跨阶段倒序；"
         "contains从整体到组成，is_a从具体到一般，related表达有意义的其他联系。勿强行为连通而编造先修。"
         "数值和属性必须匹配同一对象，不能用另一对象的相似形式作证。没有依据时在反馈中指出缺口。",
-        {"goal": goal, "plan": plan.model_dump(), "intake": intake, "sources": sources,
-         "repair": feedback}, Mapped, max_tokens=11000)
+        {"goal": goal, "plan": plan.model_dump(), "intake": intake, **evidence,
+         "repair": feedback}, SelectedMapped, max_tokens=11000, max_attempts=3,
+        validate_output=lambda selected: validate_quotes(Mapped.model_validate(bind_quotes(selected, fragments)), sources))
 
 def audit_graph(goal, plan, did, sources, intake, graph):
     material = assemble(graph, plan, sources, did)

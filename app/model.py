@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from time import perf_counter
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from .prompt_policy import domain_neutral_instruction
 from .research_budget import model_request_timeout
 
@@ -23,6 +24,37 @@ PROVIDERS = {
 }
 _config = ContextVar("learning_model_config", default=None)
 _usage = ContextVar("learning_model_usage", default=None)
+
+
+class ModelServiceError(RuntimeError):
+    """An account failure requires user action, rather than a new candidate."""
+    def __init__(self, status, provider):
+        self.http_status, self.provider, self.stage = status, provider, None
+        name = PROVIDERS[provider]['name']
+        details = {
+            401: ('model_authentication_failed', 'check_api_key',
+                  'API Key 认证失败，请在模型设置中检查或更换有效密钥'),
+            402: ('model_insufficient_balance', 'check_billing',
+                  '账户余额不足，请为当前 API Key 对应账户补足余额，或在模型设置中更换有可用余额的密钥'),
+            403: ('model_permission_denied', 'check_model_access',
+                  '模型访问被拒绝，请检查当前账户与模型的访问权限'),
+        }
+        self.code, self.action_required, explanation = details[status]
+        super().__init__(f'{name} {explanation}（HTTP {status}）。已停止自动重试，现有构建记录已保留。')
+
+    def as_failure(self):
+        return dict(code=self.code, stage=self.stage or 'model', provider=self.provider,
+                    http_status=self.http_status, retryable=False, action_required=self.action_required, reason=str(self))
+
+
+def open_model_response(request, timeout):
+    try:
+        return urlopen(request, timeout=timeout)
+    except HTTPError as error:
+        if error.code in {401, 402, 403}:
+            # Never include upstream bodies, request headers or credentials in persisted failures.
+            raise ModelServiceError(error.code, current_config()['provider']) from None
+        raise
 
 
 def resolve_config(settings=None):
@@ -122,13 +154,17 @@ def tool_completion(messages, tools):
     usage = _usage.get()
     if usage:
         usage.calls += 1
-    with urlopen(request, timeout=timeout) as response:
+    with open_model_response(request, timeout) as response:
         data = json.load(response)
     if usage:
         usage.record(data.get("usage"))
     if data["choices"][0].get("finish_reason") == "length":
         raise ValueError("联网工具调用超出输出预算，请重试")
     return data["choices"][0]["message"]
+
+
+class ModelOutputTruncated(ValueError):
+    pass
 
 
 def completion(instruction, context, streaming=False, max_tokens=900, *, json_output=False, temperature=None):
@@ -162,11 +198,13 @@ def completion(instruction, context, streaming=False, max_tokens=900, *, json_ou
     usage = _usage.get()
     if usage:
         usage.calls += 1
-    with urlopen(request, timeout=timeout) as response:
+    with open_model_response(request, timeout) as response:
         if not streaming:
             data = json.load(response)
             if usage:
                 usage.record(data.get("usage"))
+            if data["choices"][0].get("finish_reason") == "length":
+                raise ModelOutputTruncated(f"模型输出达到长度上限（max_tokens={max_tokens}），响应被截断")
             yield data["choices"][0]["message"]["content"]
             return
         for line in response:
@@ -179,6 +217,8 @@ def completion(instruction, context, streaming=False, max_tokens=900, *, json_ou
             if usage and chunk.get("usage"):
                 usage.record(chunk["usage"])
             choices = chunk.get("choices", [])
+            if choices and choices[0].get("finish_reason") == "length":
+                raise ModelOutputTruncated(f"模型输出达到长度上限（max_tokens={max_tokens}），响应被截断")
             if choices and (delta := choices[0]["delta"].get("content")):
                 yield delta
         raise ValueError("Model response ended before the completion marker")

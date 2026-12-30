@@ -67,6 +67,22 @@ def test_structured_retries_transport_failure_without_fabricating_response(monke
     assert len(calls) == 2
 
 
+def test_structured_retries_truncation_with_actionable_feedback(monkeypatch):
+    calls = []
+    def complete(instruction, context, **kwargs):
+        calls.append(context)
+        if len(calls) == 1:
+            raise online.ModelOutputTruncated('模型输出达到长度上限，响应被截断')
+        yield json.dumps(dict(title='文本整理', scope='独立结果检查', assumed_background='入门',
+            essential_concepts=[str(i) for i in range(6)], search_queries=['query one', 'query two'],
+            project_deliverables=['可检查结果'], checkpoints=['解释输入', '检查输出']))
+    monkeypatch.setattr(online, 'completion', complete)
+    result = online.structured('规划', {}, online.ResearchScope, max_attempts=2)
+    assert result.title == '文本整理' and len(calls) == 2
+    assert '被截断' in calls[1]['format_errors'][0]
+    assert '不复述输入资料' in calls[1]['format_errors'][0]
+
+
 def lesson_material(document_id=1):
     sources = [{"id": index, "section": "理论", "text": f"概念{index}的可验证定义以及示例。"} for index in range(1, 7)]
     output = Knowledge(concepts=[{"id": f"c{index}", "label": f"概念{index}", "summary": f"概念{index}的可验证定义", "sources": [index]} for index in range(1, 7)],
@@ -167,6 +183,32 @@ def test_numbered_evidence_resolves_real_chunk_and_quote_after_bad_selection(mon
         assert evidence['chunk'] == 1 and evidence['quote'] == chunks[0]['snippet']
 
 
+@pytest.mark.parametrize('bad_source', [False, True])
+def test_extended_review_evidence_is_fully_validated(monkeypatch, bad_source):
+    material, chunks = lesson_material()
+    target = material['knowledge']['nodes'][0]['id']
+    def complete(instruction, context, **options):
+        evidence = [dict(target=target, source_id=1, finding=f'原文支持当前定义的核验记录{i}') for i in range(14)]
+        if bad_source:
+            evidence[-1]['source_id'] = 99999
+        yield json.dumps(dict(dimensions=[dict(name=name, points=maximum, reason='按原文逐项核验', evidence=evidence)
+            for name, maximum in online.RUBRIC.items()], critical_issues=[], missing_concepts=[],
+            incorrect_relations=[], repair_instructions=[]))
+    monkeypatch.setattr(online, 'completion', complete)
+    plan = online.ResearchPlan(title='基础', scope='基础概念', assumed_background='入门',
+        essential_concepts=[str(i) for i in range(6)], search_queries=['a', 'b'],
+        project_deliverables=['解释'], checkpoints=['解释', '应用'])
+    if bad_source:
+        with pytest.raises(online.GraphEvaluationError, match='证据编号或目标无效'):
+            online.evaluate_graph('基础目标', plan, material, chunks, 1)
+    else:
+        result = online.evaluate_graph('基础目标', plan, material, chunks, 1)
+        assert result['passed'] and result['score'] == 100
+        for dimension in result['semantic']['dimensions']:
+            assert len(dimension['evidence']) == 14
+            assert all(e['quote'] == chunks[0]['snippet'] and e['source_sha256'] for e in dimension['evidence'])
+
+
 def test_source_admission_rejects_fabricated_indices_and_low_quality(monkeypatch):
     pages = {}
     reviews = []
@@ -184,6 +226,78 @@ def test_source_admission_rejects_fabricated_indices_and_low_quality(monkeypatch
     assert report["rejected"][0]["score"] == 80
     assert report["rejected"][1]["exact_quotes"] is False
     assert all(chunk["snippet"] in pages[chunk["url"]]["text"] for chunk in chunks)
+
+
+@pytest.mark.parametrize('project', [False, True])
+def test_project_source_screening_admits_local_evidence_but_rejects_weak_or_unverified_pages(monkeypatch, project):
+    cases = [(22, 14, 14, 'recognized_primary', 1),
+             (34, 16, 15, 'recognized_primary', 1),
+             (8, 3, 5, 'recognized_primary', 1),
+             (40, 30, 15, 'recognized_primary', 999),
+             (40, 30, 15, 'requires_review', 1)]
+    pages, reviews = {}, []
+    for i, (relevance, depth, verifiability, authority, excerpt) in enumerate(cases):
+        url = f'https://docs.python.org/page{i}'
+        pages[url] = dict(url=url, title=f'局部定义{i}', text='A precise definition with an example. ' * 10,
+                          authority=authority, sha256=str(i), host='docs.python.org')
+        reviews.append(dict(url=url, teaching_role='一个必要概念的定义', relevance=relevance,
+            instructional_depth=depth, verifiability=verifiability, rationale='只负责局部定义与输入输出', excerpt_ids=[excerpt]))
+    selection = online.SourceSelection(reviews=reviews, missing_topics=['其他机制仍需核验'], coverage_reason='部分原文',
+                                      coverage_score=30, foundations_score=20, project_alignment_score=15)
+    monkeypatch.setattr(online, 'structured', lambda *a, **k: selection)
+    attrs = dict(model_dump=lambda self: {})
+    if project:
+        attrs['stages'] = []
+    chunks, report = online.review_sources('整理文本并检查结果', type('Plan', (), attrs)(), pages)
+    assert len(report['accepted']) == (2 if project else 0)
+    assert report['missing_topics'] == ['其他机制仍需核验']
+    assert all(c['snippet'] in pages[c['url']]['text'] for c in chunks)
+    if project:
+        assert report['screening_only']
+        assert all(r['admission_threshold'] == 65 for r in report['accepted'])
+        assert {r['url'] for r in report['accepted']} == set(list(pages)[:2])
+    bank, admitted = [], {}
+    online.extend_bank(bank, admitted, chunks, report, project=project)
+    assert set(admitted) == {r['url'] for r in report['accepted']}
+    assert len(bank) == len(chunks)
+
+
+@pytest.mark.parametrize('score,threshold,expected', [(64, 0, False), (65, 85, True), (84, 0, True)])
+def test_bank_uses_shared_quality_policy_instead_of_record_declared_threshold(score, threshold, expected):
+    chunk = dict(url='https://docs.python.org/example', snippet='原文中的真实局部定义', source_sha256='hash')
+    record = dict(url=chunk['url'], score=score, admission_threshold=threshold, relevance=22,
+        instructional_depth=14, verifiability=14, sha256='hash', exact_quotes=True, authority='recognized_primary')
+    bank, accepted = [], {}
+    online.extend_bank(bank, accepted, [chunk], {'accepted': [record]}, project=True)
+    assert bool(bank) == bool(accepted) == expected
+    ordinary = []
+    online.extend_bank(ordinary, {}, [chunk], {'accepted': [record]})
+    assert not ordinary
+
+
+def test_collector_can_read_cached_body_and_links_without_downloading_again(monkeypatch):
+    pages = {f'https://docs.python.org/{i}': dict(url=f'https://docs.python.org/{i}', title='局部教学原文',
+             text='已有真实定义与示例。' * 50, links=[dict(title='必要机制', url='https://docs.python.org/mechanism')]) for i in range(3)}
+    calls = []
+    def tool(messages, tools):
+        calls.append(json.loads(json.dumps(messages)))
+        if len(calls) == 1:
+            context = json.loads(messages[1]['content'])
+            assert context['existing_pages'][0]['text'] == pages['https://docs.python.org/0']['text']
+            name, args = 'search_web', {'query': 'precise definition'}
+        elif len(calls) == 2:
+            name, args = 'read_webpages', {'urls': ['https://docs.python.org/0']}
+        else:
+            result = json.loads(messages[-1]['content'])['pages'][0]
+            assert result['already_read'] and result['text'] and result['links']
+            return {'content': '资料已取得'}
+        return {'tool_calls': [dict(id=str(len(calls)), type='function', function=dict(name=name, arguments=json.dumps(args)))]}
+    monkeypatch.setattr(online, 'tool_completion', tool)
+    monkeypatch.setattr(online, 'search_web', lambda *a: [])
+    monkeypatch.setattr(online, 'read_page', lambda *a: pytest.fail('must reuse cached page'))
+    result = online.collect_sources('解释局部机制', type('Plan', (), {'stages': [], 'model_dump': lambda self: {}})(),
+                                    lambda *a: None, existing=pages, feedback=['解释必要机制'])
+    assert result == pages and len(calls) == 3
 
 
 @pytest.mark.parametrize("url", ["file:///etc/passwd", "https://user:pass@example.com/", "http://example.com:8000/"])

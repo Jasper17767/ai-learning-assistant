@@ -160,14 +160,16 @@
             <template v-if="building">
               <h1>{{researchJob?.goal || '正在准备项目'}}</h1>
               <p role="status">{{researchJob?.message}} · {{Math.floor(researchJob?.elapsed_seconds || 0)}} 秒</p>
+              <p v-if="researchJob?.failure?.code==='model_insufficient_balance'" role="alert">当前模型账户余额不足。补足余额或更换可用密钥后再继续构建；刷新进度只会读取记录。</p>
               <details v-if="researchJob?.repair_status" open>
-                <summary>第 {{researchJob.repair_status.round}} 轮 · 累计 {{researchJob.repair_status.sources}} 篇资料</summary>
+                <summary>第 {{researchJob.repair_status.round}} 轮 · 累计 {{researchJob.repair_status.sources ?? researchJob.source_review?.accepted?.length ?? 0}} 篇资料</summary>
                 <p>图谱评分 {{researchJob.repair_status.scores.join(' → ') || '尚未进入语义评分'}} · 保留版本得分 {{researchJob.best_evaluation?.score ?? '—'}}</p>
                 <p v-for="item in researchJob.repair_status.issues" :key="item">{{item}}</p>
               </details>
               <ol v-if="researchJob?.plan?.stages"><li v-for="step in researchJob.plan.stages" :key="step.title"><strong>{{step.title}}</strong><small>{{step.output}}</small></li></ol>
               <p v-if="researchPoll">正在核对资料和知识依赖，完成后自动打开工作台。你也可以稍后回来。</p>
               <div class="pf-actions"><button @click="newProject">新建其他项目</button><button v-if="!researchPoll" @click="run(()=>course(cid))">刷新进度</button>
+                <button v-if="researchJob?.failure?.retryable===false" @click="modelSettingsOpen=true">模型与 API Key 设置</button>
                 <button class="pf-primary" v-if="['failed','interrupted'].includes(researchJob?.status)" @click="draftGoal=researchJob.goal;answers=Object.fromEntries(questions.map(q=>[q[0],researchJob.intake[q[0]]]));building=false;cid=0;setupStep=1">调整后重试</button></div>
             </template>
             <form v-else-if="setupStep===1" @submit.prevent="setupStep=2;error=''">
@@ -335,6 +337,7 @@
             <div role="status" class="flex items-center gap-2 text-xs text-[#3B5BDB]"><span v-if="researchPoll" class="inline-block h-3 w-3 animate-spin rounded-full border-2 border-[#DBE4FF] border-t-[#3B5BDB]"></span>{{researchJob.message}}</div>
             <p v-if="researchJob.status==='waiting_github' && researchJob.github_wait?.retry_at" class="text-xs text-[#B45309]">等待 GitHub 配额恢复，预计 {{new Date(researchJob.github_wait.retry_at * 1000).toLocaleTimeString()}} 自动重试。</p>
             <p v-if="researchJob.code_examples?.mode==='single_rate_limited'" class="text-xs text-[#B45309]">已取得一个合格案例；第二个案例因 GitHub 限流已放弃，本次按单案例继续构图。</p>
+            <p v-if="researchJob.code_examples?.mode==='single_candidate_exhausted'" class="text-xs text-[#B45309]">已完成补充检索，取得一个逻辑、结构与流程检查均通过的案例。本次按单案例继续，缺少独立案例交叉对照；图谱仍需完整证据审查与五次评分验收。</p>
             <p class="text-[11px] text-[#6B7280]">DeepSeek Flash · {{researchJob.elapsed_seconds || researchElapsed || 0}} 秒<span v-if="researchJob.metrics"> · {{researchJob.metrics.total_tokens ?? '用量不完整'}} Token</span></p>
             <p v-if="researchJob.retrieval_stats" class="text-[11px] text-[#6B7280]">发现 {{researchJob.retrieval_stats.discovered_count}} 个仓库 · 预筛 {{researchJob.retrieval_stats.prechecked_count}} 个 · 读取 {{researchJob.retrieval_stats.case_attempted_count}} 例 · 合格 {{researchJob.retrieval_stats.accepted_count}} 例<br>活动 {{researchJob.retrieval_stats.active_seconds}} 秒 · 配额等待 {{researchJob.retrieval_stats.quota_wait_seconds}} 秒</p>
             <details open v-if="researchJob.publication" class="text-xs text-[#B45309]">

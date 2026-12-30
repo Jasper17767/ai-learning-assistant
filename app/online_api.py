@@ -8,7 +8,7 @@ from fastapi import Depends
 from pydantic import BaseModel, Field
 
 from .project_path import Intake, publish
-from .model import current_config, model_context, reply_metrics
+from .model import ModelServiceError, current_config, model_context, reply_metrics
 from .online_learning import PASS_THRESHOLD, RUBRIC, STANDARD_VERSION, PROJECT_STANDARD, build_online_material
 
 
@@ -117,9 +117,12 @@ def install_research_api(main):
                     main.save_profile(connection, uid, cid)
             except Exception as error:
                 try:
-                    message = str(error) if isinstance(error, ValueError) else "联网研究暂未完成（" + type(error).__name__ + "），请查看执行记录后重试"
-                    update_job(uid, cid, job_id, {"status": "failed", "message": message[:1200],
-                               "finished_at": time.time(), "metrics": reply_metrics()},
+                    message = str(error) if isinstance(error, (ValueError, ModelServiceError)) else "联网研究暂未完成（" + type(error).__name__ + "），请查看执行记录后重试"
+                    changes = {"status": "failed", "message": message[:1200],
+                               "finished_at": time.time(), "metrics": reply_metrics()}
+                    if isinstance(error, ModelServiceError):
+                        changes['failure'] = error.as_failure()
+                    update_job(uid, cid, job_id, changes,
                                {"stage": "failed", "message": message[:1200]})
                 except Exception:
                     main.log.warning("Online course research could not persist job %s", job_id)

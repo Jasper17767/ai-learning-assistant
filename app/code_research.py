@@ -100,6 +100,12 @@ class ExampleSearchExhausted(ValueError):
     """The bounded search completed; rebuilding a graph cannot improve these results."""
 
 
+class ExampleSelection(list):
+    def __init__(self, examples, mode):
+        super().__init__(examples)
+        self.mode = mode
+
+
 class WorkflowSynthesisError(ValueError):
     pass
 
@@ -262,9 +268,14 @@ def search_github_repositories(query, per_page=6):
             # HTML results are only for discovery. Every candidate is still
             # checked through the official API before source code is accepted.
             url = 'https://github.com/search?' + urlencode({'q': query, 'type': 'repositories'})
-            _, raw, content_type = github_download(url, limit=1_000_000)
+            try:
+                _, raw, content_type = github_download(url, limit=1_000_000)
+            except (GitHubNetworkError, HTTPError):
+                # The API supplied an actionable quota deadline; an unavailable
+                # discovery fallback must not erase it or masquerade as an API outage.
+                raise error from None
             if 'html' not in content_type:
-                raise GitHubNetworkError('GitHub网页搜索没有返回可读取的HTML')
+                raise error
             tree = html.fromstring(raw)
             names, items = set(), []
             reserved = {'features', 'login', 'search', 'sponsors', 'topics', 'settings', 'orgs', 'users'}
@@ -283,7 +294,7 @@ def search_github_repositories(query, per_page=6):
                     if len(items) >= per_page:
                         break
             if not items:
-                raise GitHubNetworkError('GitHub网页搜索可访问，但没有提取到仓库结果') from error
+                raise error
             return {'items': items, 'discovery': 'github_html_search',
                     'search_quota_retry_at': error.retry_at}
     finally:
@@ -450,6 +461,7 @@ def read_example(repository, goal):
         chosen = structured('根据目标选择同一个教学案例的1至4个完整代码文件，优先实际示例、教程或Notebook入口与必要配套文件。'
             '只能照抄paths，文件须共同构成同一个独立案例。选择逻辑清晰、结构完整、输入到处理到输出流程完整的代码；'
             '无需生产部署、安装脚本、界面或独立满足用户全部最终交付需求。以目录和已读说明确定入口，不拼接不同替代实现。'
+            '同一仓库存在独立脚本和模块化版本时选择其中一条完整链路，避免同时选择替代实现挤占必要依赖的阅读预算。'
             'Notebook原始体积包含输出，不代表代码阅读量；普通源文件字节数仅供估算，最终以解码后字符预算为准。',
             {'goal': goal, 'repository': name, 'description': metadata.get('description'), 'paths': paths,
              'file_sizes': {path: entries[path].get('size', 0) for path in paths}, 'documentation': documentation}, FileSelection, max_tokens=1200)
@@ -476,6 +488,7 @@ def read_example(repository, goal):
                 '没有README、安装依赖说明、部署、界面、命令行、真实运行验证、数据下载脚本，不构成拒绝理由。'
                 '说明文件是辅助线索；功能以已读代码为据，不执行代码，不声称实际运行。'
                 '实际空实现、关键断裂、逻辑矛盾可reject；选材不全但真实目录中存在必要文件时needs_evidence，'
+                '实际未调用的可选扩展方法为空不自动否定已完整实现的主流程；若该方法属于当前案例声称完成的必要功能，仍须拒绝。'
                 'additional_paths最多2个，照抄真实路径；如需替换已有代码，用replace_paths指出。不得把未读说成仓库没有。'
                 'accept必须goal_related且三项均通过，evidence覆盖logic、structure、workflow；无数字评分门槛。',
                 {'goal': goal, 'repository': name, 'code_fragments': fragments, 'documentation': documentation,
@@ -518,7 +531,7 @@ def read_example(repository, goal):
             if any(path not in entries or path in downloaded or (path not in paths and not is_document(path)) for path in extra):
                 raise ExampleRejected('evidence_invalid', '补读路径不存在、重复或类型不受支持')
             next_selected = [path for path in selected if path not in review.replace_paths] + [path for path in extra if path in paths]
-            if not 1 <= len(next_selected) <= 4 or len(set(next_selected)) != len(next_selected):
+            if not 1 <= len(next_selected) <= 6 or len(set(next_selected)) != len(next_selected):
                 raise ExampleRejected('evidence_incomplete', '补读后的代码文件数量超出预算')
             if state is not None:
                 state['stats']['supplement_count'] += 1
@@ -558,9 +571,11 @@ def _find_examples(goal, progress, save, feedback, state):
                               'standard': EXAMPLE_STANDARD, 'elapsed_seconds': budget.snapshot()['wall_seconds']})
     def limited_result(error):
         persist('single_rate_limited')
+        save('github_search', {'queries': [row['query'] for row in searches],
+                               'searches': searches, 'repositories': list(candidates)})
         save('github_wait', None)
         progress('collecting', '第二个案例遇GitHub限流，使用已合格首例继续', {'accepted_count': len(accepted)})
-        return accepted
+        return ExampleSelection(accepted, 'single_rate_limited')
     def request(operation):
         def handle_quota(error):
             if accepted:
@@ -608,9 +623,41 @@ def _find_examples(goal, progress, save, feedback, state):
             repo = candidates[name]
             return 'license' in repo and (repo['license'] or {}).get('spdx_id') in {None, '', 'NOASSERTION'}
         queue.sort(key=needs_license_lookup)
+        # A sentinel schedules one evidence-directed expansion after the initial pool.
+        queue.append(None)
         for name in queue:
             if stats['case_attempted_count'] >= 8:
                 break
+            if name is None:
+                progress('searching', '按案例拒绝原因补充检索，保留已合格案例',
+                         {'accepted_count': len(accepted), 'search_round': 2})
+                extra_queries = structured(
+                    '当前仓库候选不足。根据已执行查询和拒绝原因生成更简短、不同侧重的英文补充查询。'
+                    '每条仅保留目标的核心对象与核心方法，去掉非必要的功能、教程或入口修饰词；'
+                    '不得改变用户明确要求的方法或对象，不输出仓库名或URL。优先可核验许可的教学代码。',
+                    {'goal': goal, 'previous_queries': [s['query'] for s in searches],
+                     'rejections': [{'category': r['category'], 'reason': r['reason']} for r in rejected],
+                     'accepted_repositories': [r['repository'] for r in accepted]}, RepositoryQueries, max_tokens=1200)
+                new_names, known = [], set(candidates)
+                for query in extra_queries.queries[:2]:
+                    if not any(term.startswith('license:') for term in query.split()):
+                        query += ' license:mit'
+                    search = {'query': query, 'status': 'pending', 'round': 2}
+                    searches.append(search)
+                    response = request(lambda: search_github_repositories(query[:240] + ' fork:false archived:false', per_page=12))
+                    items = response.get('items', [])[:12]
+                    search.update(status='completed', discovery=response.get('discovery', 'github_api'),
+                                  repositories=[repo['full_name'] for repo in items])
+                    for repo in items:
+                        candidate_name = repo['full_name']
+                        if candidate_name not in known:
+                            known.add(candidate_name)
+                            new_names.append(candidate_name)
+                            candidates[candidate_name] = repo
+                    stats['discovered_count'] = len(candidates)
+                    save('github_search', {'queries': [s['query'] for s in searches], 'searches': searches, 'repositories': list(candidates)})
+                queue.extend(sorted(new_names, key=needs_license_lookup))
+                continue
             budget.remaining()
             stats['prechecked_count'] += 1
             started = time.monotonic()
@@ -646,12 +693,21 @@ def _find_examples(goal, progress, save, feedback, state):
             persist('dual' if len(accepted) == 2 else 'collecting')
             if len(accepted) == 2:
                 return accepted
+        if accepted:
+            persist('single_candidate_exhausted')
+            progress('collecting', '有界检索后取得一个完整合格案例，按单案例继续构图并保留缺少交叉对照的说明',
+                     {'accepted_count': 1, 'mode': 'single_candidate_exhausted'})
+            return ExampleSelection(accepted, 'single_candidate_exhausted')
         persist('exhausted')
         save('failure', {'code': 'candidate_exhausted', 'categories': dict(Counter(row['category'] for row in rejected))})
         raise ExampleSearchExhausted(
             f'案例搜索结束：发现{stats["discovered_count"]}个仓库，预筛{stats["prechecked_count"]}个，'
             f'实际读取{stats["case_attempted_count"]}例，完成审查{stats["reviewed_count"]}例，合格{len(accepted)}例；'
             '未取得两个逻辑清晰、结构完整、流程完整的独立案例，已保留逐例证据')
+    except GitHubRateLimit as error:
+        if accepted:
+            return limited_result(error)
+        raise
     except ResearchBudgetExceeded as error:
         persist('budget_exhausted')
         save('github_search', {'queries': [row['query'] for row in searches], 'searches': searches, 'repositories': list(candidates)})
@@ -679,7 +735,7 @@ def _synthesize(goal, examples, errors):
         raise ValueError('流程需要一个或两个已合格的代码案例')
     count = len(examples)
     mode = ('综合两个案例的实际代码，' if count == 2 else
-            '第二个案例因GitHub限流已放弃。仅根据第一个合格案例提炼流程，不能编造第二例或声称已对比两个案例。')
+            '当前仅提供一个合格案例。仅根据第一个合格案例提炼流程，不能编造第二例或声称已对比两个案例。')
     sources = [evidence_fragments(example['files']) for example in examples]
     context = [{'example': index, 'repository': example.get('repository'),
                 'code_fragments': fragments, 'documentation': example.get('documentation', [])}

@@ -182,6 +182,26 @@ def test_search_quota_falls_back_to_github_html_discovery(monkeypatch):
     assert result['search_quota_retry_at'] == 2001
 
 
+@pytest.mark.parametrize('kind', ['network', 'http', 'content_type', 'empty_html'])
+def test_unavailable_html_discovery_preserves_api_quota_deadline(monkeypatch, kind):
+    failure = code.GitHubRateLimit(2001, 'search')
+    def api(*args, **kwargs):
+        raise failure
+    def download(*args, **kwargs):
+        if kind == 'content_type':
+            return 'https://github.com/search', b'{}', 'application/json'
+        if kind == 'empty_html':
+            return 'https://github.com/search', b'<html><body></body></html>', 'text/html'
+        if kind == 'http':
+            raise code.HTTPError('Service unavailable')
+        raise code.GitHubNetworkError('HTML discovery host unavailable')
+    monkeypatch.setattr(code, 'github_json', api)
+    monkeypatch.setattr(code, 'github_download', download)
+    with pytest.raises(code.GitHubRateLimit) as result:
+        code.search_github_repositories('text processing')
+    assert result.value is failure and result.value.retry_at == 2001
+
+
 def test_repository_search_uses_query_matching_instead_of_forcing_popular_frameworks(monkeypatch):
     calls = []
     def api(path, params=None):
@@ -379,6 +399,49 @@ def test_supplement_follows_missing_topics_once(monkeypatch, configured_pipeline
     assert collector.call_args.kwargs['feedback'] == ['缺少变换原理']
 
 
+def test_lower_score_project_review_reaches_real_bank_and_block_coverage(monkeypatch, configured_pipeline):
+    workflow = configured_pipeline[4].model_copy(deep=True)
+    workflow.blocks = workflow.blocks[:1]
+    url = 'https://docs.python.org/local-definition'
+    monkeypatch.setattr(pipeline, 'search_web', lambda *a: [dict(url=url)])
+    page = dict(url=url, title='局部定义', text='A precise local definition with a concrete example. ' * 20,
+                authority='recognized_primary', sha256='source-hash')
+    monkeypatch.setattr(pipeline, 'read_page', lambda *a: page)
+    monkeypatch.setattr(online, 'structured', lambda *a, **k: online.SourceSelection(
+        reviews=[dict(url=url, teaching_role='局部必要定义', relevance=22, instructional_depth=14, verifiability=14,
+                      rationale='直接解释一个局部定义', excerpt_ids=[1])], missing_topics=[], coverage_reason='局部原文充分',
+        coverage_score=40, foundations_score=25, project_alignment_score=20))
+    monkeypatch.setattr(online, 'collect_sources', lambda *a, **k: pytest.fail('admitted evidence needs no further collection'))
+    _, plan, _ = __import__('test_project_path').sample(False)
+    bank, accepted, artifacts = [], {}, {}
+    result = SUPPLEMENT('当前目标', plan, workflow, lambda *a: None, artifacts.__setitem__, bank, accepted, {}, [])
+    assert accepted[url]['score'] == 65 and bank
+    assert result[0]['urls'] == [url] and not result[0]['supplemented']
+    assert artifacts['source_review']['passed']
+
+
+@pytest.mark.parametrize('invalid_hash', [False, True])
+def test_supplement_uses_actual_admission_and_remaining_gaps(monkeypatch, configured_pipeline, invalid_hash):
+    from unittest.mock import Mock
+    workflow = configured_pipeline[4].model_copy(deep=True)
+    workflow.blocks = workflow.blocks[:1]
+    url = 'https://docs.python.org/definition'
+    page = dict(url=url, text='真实定义', authority='recognized_primary')
+    monkeypatch.setattr(pipeline, 'search_web', lambda *a: [dict(url=url)])
+    monkeypatch.setattr(pipeline, 'read_page', lambda *a: page)
+    chunk = dict(url=url, snippet='真实定义', source_sha256='correct')
+    record = dict(url=url, score=90, exact_quotes=True, authority='recognized_primary', sha256='wrong' if invalid_hash else 'correct')
+    first = ([chunk], dict(accepted=[record], missing_topics=[] if invalid_hash else ['尚缺必要机制']))
+    second = ([chunk], dict(accepted=[{**record, 'sha256': 'correct'}], missing_topics=[]))
+    monkeypatch.setattr(online, 'review_sources', Mock(side_effect=[first, second]))
+    collector = Mock(return_value={url: page})
+    monkeypatch.setattr(online, 'collect_sources', collector)
+    _, plan, _ = __import__('test_project_path').sample(False)
+    result = SUPPLEMENT('当前目标', plan, workflow, lambda *a: None, lambda *a: None, [], {}, {}, [])
+    assert collector.call_count == 1 and result[0]['supplemented']
+    assert result[0]['urls'] == [url]
+
+
 @pytest.mark.parametrize('bad', ['missing', 'quote', 'target', 'chunk'])
 def test_semantic_score_requires_resolving_evidence(monkeypatch, bad):
     material, chunks = lesson_material()
@@ -505,8 +568,8 @@ def test_rejected_repository_does_not_count_as_first_qualified_example(monkeypat
     waiting = Mock()
     monkeypatch.setattr(code, 'read_example', reader)
     monkeypatch.setattr(code, 'wait_for_quota', waiting)
-    with pytest.raises(ValueError, match='未取得两个'):
-        code.find_examples('goal', lambda *a: None, lambda *a: None)
+    result = code.find_examples('goal', lambda *a: None, lambda *a: None)
+    assert len(result) == 1 and result.mode == 'single_candidate_exhausted'
     assert waiting.call_count == 1 and reader.call_count == 3
 
 

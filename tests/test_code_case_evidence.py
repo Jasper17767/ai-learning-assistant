@@ -218,6 +218,36 @@ def test_repeated_missing_evidence_stops_without_unbounded_supplements(monkeypat
     assert failure.value.category == 'evidence_incomplete' and len(calls) == 2
 
 
+def test_four_initial_files_can_add_two_required_dependencies(monkeypatch):
+    paths = ['main.py', 'loader.py', 'model.py', 'helpers.py', 'base_model.py', 'base_loader.py']
+    reads = configure_reader(monkeypatch, {path: BODY.encode() for path in paths})
+    calls = []
+    def call(prompt, context, schema, **kwargs):
+        if schema is code.FileSelection:
+            return schema(paths=paths[:4])
+        calls.append(context)
+        if len(calls) == 1:
+            return review('needs_evidence', additional_paths=paths[4:])
+        assert {f['path'] for f in context['code_fragments']} == set(paths)
+        return review()
+    monkeypatch.setattr(code, 'structured', call)
+    result = code.read_example(metadata(), '讲解文本转换过程')
+    assert len(result['files']) == 6 and len(calls) == 2
+    assert [path for _, path in reads] == paths
+
+
+def test_supplement_still_enforces_combined_character_budget(monkeypatch):
+    paths = ['main.py', 'loader.py', 'model.py', 'helpers.py', 'base_model.py', 'base_loader.py']
+    configure_reader(monkeypatch, {path: (BODY * 40).encode() for path in paths})
+    def call(prompt, context, schema, **kwargs):
+        if schema is code.FileSelection:
+            return schema(paths=paths[:4])
+        return review('needs_evidence', additional_paths=paths[4:])
+    monkeypatch.setattr(code, 'structured', call)
+    with pytest.raises(code.ExampleRejected, match='48000字符'):
+        code.read_example(metadata(), '讲解文本转换过程')
+
+
 def test_all_queries_are_discovered_and_license_failures_do_not_consume_code_budget(monkeypatch):
     monkeypatch.setattr(code, 'structured', lambda *a, **k: code.RepositoryQueries(queries=['one','two','three']))
     searches, reads = [], []
@@ -243,6 +273,70 @@ def test_all_queries_are_discovered_and_license_failures_do_not_consume_code_bud
     assert saved['retrieval_stats']['prechecked_count'] == 8
     assert len(saved['code_examples']['rejected']) == 6
     assert all(s['status'] == 'completed' for s in saved['github_search']['searches'])
+
+
+def test_candidate_shortfall_expands_once_and_keeps_accepted_example(monkeypatch):
+    model_calls, search_calls, read_calls = [], [], []
+    def generate(prompt, context, schema, **kwargs):
+        model_calls.append(context)
+        return code.RepositoryQueries(queries=['initial one', 'initial two'] if len(model_calls) == 1 else ['broader one', 'broader two'])
+    def search(query, per_page):
+        search_calls.append(query)
+        if query.startswith('broader'):
+            assert 'license:mit' in query
+            return {'items': [metadata('good/two'), metadata('bad/license')]}
+        return {'items': [metadata('good/one'), metadata('bad/license')]}
+    def precheck(repo):
+        if repo['full_name'] == 'bad/license':
+            raise code.ExampleRejected('license_unresolved', '无法确认许可')
+        return repo
+    def read(repo, goal):
+        name = repo['full_name']; read_calls.append(name)
+        return dict(repository=name, commit='sha', files=[dict(text_sha256=name)])
+    monkeypatch.setattr(code, 'structured', generate)
+    monkeypatch.setattr(code, 'search_github_repositories', search)
+    monkeypatch.setattr(code, 'precheck_repository', precheck)
+    monkeypatch.setattr(code, 'read_example', read)
+    artifacts = {}
+    result = code.find_examples('整理文本并检查结果', lambda *a: None, artifacts.__setitem__)
+    assert len(result) == 2 and read_calls == ['good/one', 'good/two']
+    assert len(model_calls) == 2 and len(search_calls) == 4
+    assert model_calls[1]['rejections'][0]['category'] == 'license_unresolved'
+    assert model_calls[1]['accepted_repositories'] == ['good/one']
+    assert artifacts['code_examples']['mode'] == 'dual'
+    assert artifacts['retrieval_stats']['prechecked_count'] == 3
+
+
+def test_bounded_exhaustion_can_use_one_qualified_example_without_claiming_rate_limit(monkeypatch):
+    monkeypatch.setattr(code, 'structured', lambda *a, **k: code.RepositoryQueries(queries=['one', 'two']))
+    monkeypatch.setattr(code, 'search_github_repositories', lambda *a, **k: {'items': [metadata()]})
+    monkeypatch.setattr(code, 'precheck_repository', lambda repo: repo)
+    reader_calls = []
+    def read(repo, goal):
+        reader_calls.append(repo['full_name'])
+        return dict(repository=repo['full_name'], files=[dict(text_sha256='unique')])
+    monkeypatch.setattr(code, 'read_example', read)
+    artifacts = {}
+    result = code.find_examples('整理文本并检查结果', lambda *a: None, artifacts.__setitem__)
+    assert len(result) == 1 and reader_calls == ['owner/example']
+    assert result.mode == artifacts['code_examples']['mode'] == 'single_candidate_exhausted'
+    assert 'failure' not in artifacts and len(artifacts['github_search']['searches']) == 4
+
+
+def test_supplemental_search_quota_keeps_previously_accepted_example(monkeypatch):
+    monkeypatch.setattr(code, 'structured', lambda *a, **k: code.RepositoryQueries(queries=['one', 'two']))
+    def search(query, per_page):
+        if 'license:mit' in query:
+            raise code.GitHubRateLimit(2001, 'search')
+        return {'items': [metadata()]}
+    monkeypatch.setattr(code, 'search_github_repositories', search)
+    monkeypatch.setattr(code, 'precheck_repository', lambda repo: repo)
+    monkeypatch.setattr(code, 'read_example', lambda repo, goal: dict(repository=repo['full_name'], files=[dict(text_sha256='unique')]))
+    artifacts = {}
+    result = code.find_examples('整理文本并检查结果', lambda *a: None, artifacts.__setitem__)
+    assert len(result) == 1 and result.mode == 'single_rate_limited'
+    assert artifacts['code_examples']['mode'] == 'single_rate_limited'
+    assert artifacts['github_wait'] is None
 
 
 def test_known_licenses_avoid_unnecessary_core_requests_and_keep_fallbacks(monkeypatch):

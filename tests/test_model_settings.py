@@ -83,6 +83,61 @@ def response_body(content="老师回复", usage=True):
     return io.BytesIO(json.dumps(body).encode())
 
 
+@pytest.mark.parametrize('status,code', [(401, 'model_authentication_failed'),
+    (402, 'model_insufficient_balance'), (403, 'model_permission_denied')])
+@pytest.mark.parametrize('mode', ['plain', 'stream', 'tools'])
+def test_account_failures_are_actionable_and_sanitized(monkeypatch, status, code, mode):
+    from urllib.error import HTTPError
+    def fail(request, **options):
+        raise HTTPError(request.full_url, status, 'private-upstream-body', {}, io.BytesIO(b'secret-key'))
+    monkeypatch.setattr(model, 'urlopen', fail)
+    with model.model_context({'keys': {'deepseek': 'secret-key'}}):
+        with pytest.raises(model.ModelServiceError) as caught:
+            if mode == 'tools':
+                model.tool_completion([], [])
+            else:
+                list(model.completion('按格式返回', {}, streaming=mode == 'stream'))
+        failure = caught.value.as_failure()
+        assert failure['code'] == code and failure['http_status'] == status
+        assert failure['retryable'] is False
+        assert model.reply_metrics()['model_calls'] == 1
+        assert 'secret-key' not in json.dumps(failure) and 'private-upstream-body' not in str(caught.value)
+
+
+@pytest.mark.parametrize('status', [429, 503])
+def test_transient_http_errors_keep_retry_semantics(monkeypatch, status):
+    from urllib.error import HTTPError
+    def fail(request, **options):
+        raise HTTPError(request.full_url, status, 'temporary', {}, None)
+    monkeypatch.setattr(model, 'urlopen', fail)
+    with model.model_context({'keys': {'deepseek': 'secret-key'}}):
+        with pytest.raises(HTTPError) as caught:
+            list(model.completion('按格式返回', {}))
+        assert caught.value.code == status
+
+
+def test_truncated_json_is_rejected_even_when_prefix_is_valid(monkeypatch):
+    def respond(*args, **kwargs):
+        return io.BytesIO(json.dumps({'choices': [{'finish_reason': 'length',
+            'message': {'content': '{"valid": true}'}}],
+            'usage': {'prompt_tokens': 10, 'completion_tokens': 5, 'total_tokens': 15}}).encode())
+    monkeypatch.setattr(model, 'urlopen', respond)
+    with model.model_context({'keys': {'deepseek': 'test-key'}}):
+        with pytest.raises(model.ModelOutputTruncated, match='max_tokens=42'):
+            list(model.completion('按格式返回', {}, max_tokens=42, json_output=True))
+        assert model.reply_metrics()['total_tokens'] == 15
+
+
+def test_stream_length_finish_is_not_success(monkeypatch):
+    chunks = [dict(choices=[dict(delta={'content': 'partial'}, finish_reason=None)]),
+              dict(choices=[dict(delta={}, finish_reason='length')])]
+    stream = b''.join(b'data: ' + json.dumps(row).encode() + b'\n\n' for row in chunks) + b'data: [DONE]\n\n'
+    monkeypatch.setattr(model, 'urlopen', lambda *args, **kwargs: io.BytesIO(stream))
+    with model.model_context({'keys': {'deepseek': 'test-key'}}):
+        with pytest.raises(model.ModelOutputTruncated):
+            list(model.completion('按格式返回', {}, streaming=True))
+
+
 def test_provider_payloads_and_multiple_call_usage(monkeypatch):
     requests = []
     def respond(request, **options):

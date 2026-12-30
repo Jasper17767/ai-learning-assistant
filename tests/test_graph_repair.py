@@ -96,6 +96,43 @@ def test_empty_patch_stops_without_consuming_remaining_rounds(monkeypatch, confi
     assert artifacts['attempts'][0]['candidate']
 
 
+@pytest.mark.parametrize('stage', ['supplement', 'evaluation'])
+def test_account_failure_stops_once_and_preserves_artifacts(monkeypatch, configured_pipeline, stage):
+    from app.model import ModelServiceError
+    search, supplement, propose, *_ = configured_pipeline
+    failed = Mock(side_effect=ModelServiceError(402, 'deepseek'))
+    monkeypatch.setattr(pipeline if stage == 'supplement' else online,
+                        'supplement' if stage == 'supplement' else 'evaluate_graph', failed)
+    artifacts = {}
+    with pytest.raises(ModelServiceError):
+        pipeline.build_code_material('整理文本并核对结果', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert failed.call_count == search.call_count == 1
+    assert len(artifacts['attempts']) == 1
+    assert artifacts['failure']['stage'] == stage
+    assert artifacts['failure']['retryable'] is False
+    assert artifacts['failure']['http_status'] == 402
+    assert artifacts['evidence_chunks'] and artifacts['plan']
+    if stage == 'evaluation':
+        assert artifacts['attempts'][0]['candidate']
+
+
+def test_quote_failures_save_all_issues_and_reuse_completed_research(monkeypatch, configured_pipeline):
+    search, supplement, propose, graph, *_ = configured_pipeline
+    broken = graph.model_copy(deep=True)
+    for i in [0, 2]:
+        broken.concepts[i].quote = 'An invented quote that has no source.'
+    propose.side_effect = [broken, graph.model_copy(deep=True)]
+    monkeypatch.setattr(online, 'evaluate_graph', lambda *a: evaluation(98))
+    artifacts = {}
+    result = pipeline.build_code_material('整理文本并核对结果', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert result['evaluation']['passed']
+    assert search.call_count == supplement.call_count == 1
+    assert {issue['id'] for issue in artifacts['attempts'][0]['validation_issues']} == {'0', '2'}
+    assert artifacts['attempts'][0]['candidate'] == broken.model_dump()
+    assert 'id=0' in propose.call_args_list[1].args[3][0]
+    assert 'id=2' in propose.call_args_list[1].args[3][0]
+
+
 @pytest.fixture
 def configured_pipeline(monkeypatch):
     graph, plan, sources = sample(False)
@@ -232,6 +269,22 @@ def test_incomplete_stage_does_not_claim_failed_scores(monkeypatch, configured_p
     assert 'evaluation' not in artifacts
 
 
+def test_exhausted_plan_does_not_repeat_candidate_rounds(monkeypatch, configured_pipeline):
+    operation = Mock(side_effect=project_path.PlanGenerationError('计划格式重试已用尽'))
+    monkeypatch.setattr(project_path, 'design', operation)
+    artifacts, events = {}, []
+    with pytest.raises(project_path.PlanGenerationError):
+        pipeline.build_code_material('整理文本并检验结果', 1, lambda *a: events.append(a), artifacts.__setitem__, INTAKE)
+    assert operation.call_count == 1 and len(artifacts['attempts']) == 1
+    assert configured_pipeline[0].call_count == 1
+    assert configured_pipeline[1].call_count == 0
+    assert artifacts['core_graph'] and artifacts['code_workflow']
+    assert artifacts['failure']['stage'] == 'plan'
+    assert artifacts['attempts'][0]['decision'] == 'plan_failed'
+    assert any(event[0] == 'planning' for event in events)
+    assert 'evaluation' not in artifacts
+
+
 def test_core_relation_types_are_constrained_in_model_schema():
     schema = pipeline.CoreGraph.model_json_schema()
     assert set(schema['$defs']['CoreRelation']['properties']['type']['enum']) == {'prerequisite', 'contains', 'is_a', 'related'}
@@ -277,5 +330,17 @@ def test_single_example_can_continue_through_five_reviews(monkeypatch, configure
     artifacts = {}
     result = pipeline.build_code_material('图像分类', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
     assert result['material']['status'] == 'ready' and result['evaluation']['review_count'] == 5
-    assert result['example_policy'] == {'count': 1, 'mode': 'single_rate_limited'}
+    assert result['example_policy'] == {'count': 1, 'mode': 'single'}
     assert artifacts['generation_sources']['1']['example_policy']['count'] == 1
+
+
+def test_single_exhausted_example_preserves_reason_and_all_five_reviews(monkeypatch, configured_pipeline):
+    from app.code_research import ExampleSelection
+    search = configured_pipeline[0]
+    search.return_value = ExampleSelection(search.return_value[:1], 'single_candidate_exhausted')
+    monkeypatch.setattr(online, 'evaluate_graph', lambda *args: evaluation(98))
+    artifacts = {}
+    result = pipeline.build_code_material('整理文本并检查结果', 1, lambda *a: None, artifacts.__setitem__, INTAKE)
+    assert result['evaluation']['review_count'] == 5
+    assert result['example_policy'] == dict(count=1, mode='single_candidate_exhausted')
+    assert artifacts['generation_sources']['1']['example_policy'] == result['example_policy']

@@ -14,6 +14,7 @@ from .course_material import Concept, Knowledge, Relation, build_knowledge
 from .web_sources import read_page, search_web
 from .course_material import normalized
 from .graph_contract import GRAPH_CONTRACT
+from .model import ModelServiceError
 
 
 REVIEWS_PER_CANDIDATE = 5
@@ -99,25 +100,37 @@ def supplement(goal, plan, workflow, progress, save, bank, accepted, pages, feed
         block_goal = '为流程块“' + block.title + '”补全原理。用途：' + block.purpose + '。必要概念：' + '、'.join(block.concepts)
         chunks, report = (online.review_sources(block_goal, scoped, selected_pages) if selected_pages else
                           ([], {'accepted': [], 'missing_topics': list(block.concepts)}))
-        if not report['accepted']:
+        online.extend_bank(bank, accepted, chunks, report, limit=180_000, project=hasattr(plan, 'stages'))
+        urls = [row['url'] for row in report['accepted'] if row['url'] in accepted]
+        supplemented = False
+        if not urls or report.get('missing_topics'):
+            supplemented = True
             initial_review = copy.deepcopy(report)
             progress('searching', '按资料缺口定向补查：' + block.title, {'block_id': block.id})
-            fetched = online.collect_sources(block_goal, scoped, progress, existing=selected_pages,
+            existing = {**selected_pages, **pages}
+            fetched = online.collect_sources(block_goal, scoped, progress, existing=existing,
                                              feedback=report.get('missing_topics', []) + feedback[:2])
             pages.update(fetched)
-            verified = {url: page for url, page in fetched.items() if page.get('authority') == 'recognized_primary'}
+            # Review new evidence before cached pages; each call has an eight-page scope.
+            ordered = [url for url in fetched if url not in existing] + list(selected_pages) + list(fetched)
+            verified = dict(list({url: fetched[url] for url in ordered
+                             if url in fetched and fetched[url].get('authority') == 'recognized_primary'}.items())[:8])
             chunks, report = online.review_sources(block_goal, scoped, verified)
             report['initial_review'] = initial_review
-        online.extend_bank(bank, accepted, chunks, report, limit=180_000)
+            online.extend_bank(bank, accepted, chunks, report, limit=180_000, project=hasattr(plan, 'stages'))
         # A block may reuse an admitted page, but must have a positive, exact-quote review of its own.
-        urls = [row['url'] for row in report['accepted'] if row['url'] in accepted]
+        block_records = [*report.get('initial_review', {}).get('accepted', []), *report['accepted']]
+        urls = list(dict.fromkeys(row['url'] for row in block_records if row['url'] in accepted))
         coverage.append({'block_id': block.id, 'title': block.title, 'queries': queries, 'urls': urls,
-                         'source_review': report, 'errors': errors})
+                         'source_review': report, 'supplemented': supplemented, 'errors': errors})
         save('block_research', coverage)
         save('sources', list(pages.values()))
         save('evidence_chunks', bank)
+        save('source_review', {'accepted': list(accepted.values()), 'bank_sources': list(accepted.values()),
+                              'rejected': [item for block in coverage for item in block['source_review'].get('rejected', [])],
+                              'passed': False, 'completed_blocks': len(coverage)})
         if not urls:
-            raise SourceSupplementError('定向补查后，流程块的原理资料仍未通过证据审查：' + block.title)
+            raise SourceSupplementError('定向补查后，流程块仍无可入库的原理证据：' + block.title)
     save('source_review', {'accepted': list(accepted.values()), 'rejected': [item for block in coverage
                           for item in block['source_review'].get('rejected', [])], 'passed': True})
     return coverage
@@ -176,7 +189,7 @@ def build_code_material(goal, did, progress, save, intake=None):
 
 
 def _build_code_material(goal, did, progress, save, intake=None):
-    from .project_path import design, propose, audit_graph, GraphRepairError
+    from .project_path import design, propose, audit_graph, GraphRepairError, PlanGenerationError
     history, feedback, generations = [], [], {}
     workflow = examples = core = plan = None
     anchor = None
@@ -191,10 +204,12 @@ def _build_code_material(goal, did, progress, save, intake=None):
         try:
             if restart:
                 if examples is None:
+                    row['stage'] = 'examples'
                     generation += 1
                     progress('searching', '从 GitHub 开始构建代码流程范式', {'generation': generation})
                     examples = find_examples(goal, progress, save, feedback)
-                    example_policy = {'count': len(examples), 'mode': 'dual' if len(examples) == 2 else 'single_rate_limited'}
+                    example_policy = {'count': len(examples), 'mode': getattr(examples, 'mode',
+                                      'dual' if len(examples) == 2 else 'single')}
                 if workflow is None:
                     row['stage'] = 'workflow'
                     progress('generating', '综合代码案例并核验流程证据')
@@ -207,7 +222,8 @@ def _build_code_material(goal, did, progress, save, intake=None):
                     save('core_graph', core.model_dump())
                 if plan is None:
                     row['stage'] = 'plan'
-                    plan = (design(goal, intake, workflow.model_dump(), core.model_dump()) if intake is not None
+                    progress('planning', '根据流程块和学习基础生成精简教学计划')
+                    plan = (design(goal, intake, workflow.model_dump(), core.model_dump(), feedback) if intake is not None
                             else online.plan_research(goal, workflow.model_dump(), core.model_dump()))
                     plan.code_workflow, plan.core_graph = workflow.model_dump(), core.model_dump()
                 if intake is not None and [stage.title for stage in plan.stages] != [block.title for block in workflow.blocks]:
@@ -265,8 +281,21 @@ def _build_code_material(goal, did, progress, save, intake=None):
             else:
                 progress('generating', '五次评分未全部达标，保留正确部分并按证据局部修复')
                 anchor = graph
+        except ModelServiceError as error:
+            error.stage = row.get('stage', 'model')
+            row.update(error=str(error), decision=error.code)
+            feedback = [str(error)]
+            save('failure', error.as_failure())
+            save('sources', list(pages.values()))
+            save('evidence_chunks', bank)
+            raise
+        except PlanGenerationError as error:
+            row.update(error=str(error), decision='plan_failed')
+            save('failure', {'code': 'plan_failed', 'stage': 'plan', 'reason': str(error)})
+            raise
         except GraphRepairError as error:
             row.update(error=str(error), decision='repair_stalled')
+            row['patch_attempts'] = error.patch_attempts
             save('failure', {'code': 'repair_stalled', 'stage': 'graph', 'reason': str(error)})
             raise
         except online.GraphEvaluationError as error:
@@ -292,6 +321,8 @@ def _build_code_material(goal, did, progress, save, intake=None):
             raise
         except (ValueError, OSError) as error:
             row['error'] = str(error)[:1500]
+            if hasattr(error, 'issues'):
+                row['validation_issues'] = error.issues
             feedback = [row['error']] + feedback[:8]
             # A failed review never counts as a low score or authorizes publication.
             row['decision'] = 'retry_incomplete'
@@ -301,6 +332,7 @@ def _build_code_material(goal, did, progress, save, intake=None):
         finally:
             save('attempts', history)
             save('repair_status', {'round': attempt, 'generation': generation, 'mode': row['mode'],
+                                  'sources': len(accepted),
                                   'decision': row.get('decision'), 'issues': feedback[:5],
                                   'scores': [r['evaluation']['score'] for r in history if r.get('evaluation')]})
     last = history[-1]
